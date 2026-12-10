@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
 
 SCHEMAS = {
@@ -42,7 +42,7 @@ def connect_sheets():
     ]
     creds, _ = google.auth.default(scopes=scopes)
     gc = gspread.authorize(creds)
-    ss = gc.open_by_key(os.environ["GOOGLE_SHEET_ID"])
+    ss = gc.open_by_key(os.environ["GOOGLE_SHEET_ID"].strip())
 
     existing_titles = {ws.title: ws for ws in ss.worksheets()}
     for title, headers in SCHEMAS.items():
@@ -75,24 +75,36 @@ def parse_int(val: str):
         return ""
 
 
+def safe_goto(page, url: str):
+    """使用 domcontentloaded 與明確表格等待，避免被背景輪詢或防火牆卡住"""
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    try:
+        page.wait_for_selector("table", timeout=15000)
+    except Exception:
+        pass
+    page.wait_for_timeout(1500)
+
+
 def detect_active_meeting(page):
-    page.goto("https://racing.hkjc.com/zh-hk/local/information/racecard", wait_until="networkidle", timeout=30000)
-    page.wait_for_timeout(2000)
+    safe_goto(page, "https://racing.hkjc.com/zh-hk/local/information/racecard")
     html = page.content()
+    combined = page.url + "\n" + html
 
-    date_match = re.search(r"racedate=(\d{4}/\d{2}/\d{2})", html)
-    course_match = re.search(r"Racecourse=(ST|HV)", html, re.I)
-    race_nos = [int(x) for x in re.findall(r"RaceNo=(\d+)", html)]
+    date_match = re.search(r"racedate=(\d{4}/\d{2}/\d{2})", combined)
+    course_match = re.search(r"Racecourse=(ST|HV)", combined, re.I)
+    race_nos = [int(x) for x in re.findall(r"RaceNo=(\d+)", combined)]
 
-    r_date = os.environ.get("RACE_DATE") or (date_match.group(1) if date_match else "")
-    r_course = os.environ.get("RACECOURSE") or (course_match.group(1).upper() if course_match else "ST")
+    env_date = os.environ.get("RACE_DATE", "").strip().replace("-", "/")
+    r_date = env_date or (date_match.group(1) if date_match else "")
+    r_course = os.environ.get("RACECOURSE", "").strip().upper() or (
+        course_match.group(1).upper() if course_match else "ST"
+    )
     max_race = max(race_nos) if race_nos else 10
     return r_date, r_course, max_race
 
 
 def scrape_dynamic_page_tables(page, url: str):
-    page.goto(url, wait_until="networkidle", timeout=30000)
-    page.wait_for_timeout(1500)
+    safe_goto(page, url)
     soup = BeautifulSoup(page.content(), "html.parser")
 
     horse_links = {}
@@ -117,7 +129,7 @@ def scrape_dynamic_page_tables(page, url: str):
 def fetch_horse_profile_and_runs(horse_id: str, limit: int = 6):
     url = f"https://racing.hkjc.com/zh-hk/local/information/horse?horseid={horse_id}"
     brand_no = horse_id.split("_")[-1]
-    resp = requests.get(url, headers=HEADERS, timeout=15)
+    resp = requests.get(url, headers=HEADERS, timeout=20)
     resp.encoding = "utf-8"
     soup = BeautifulSoup(resp.text, "html.parser")
 
@@ -175,7 +187,7 @@ def fetch_horse_profile_and_runs(horse_id: str, limit: int = 6):
 def fetch_sectionals_map(race_date_ymd: str, race_no: int):
     yyyy, mm, dd = race_date_ymd.split("-")
     url = f"https://racing.hkjc.com/zh-hk/local/information/displaysectionaltime?racedate={dd}/{mm}/{yyyy}&RaceNo={race_no}"
-    resp = requests.get(url, headers=HEADERS, timeout=15)
+    resp = requests.get(url, headers=HEADERS, timeout=20)
     resp.encoding = "utf-8"
     soup = BeautifulSoup(resp.text, "html.parser")
 
@@ -388,8 +400,17 @@ def main():
     ss = connect_sheets()
     mode = os.environ.get("RUN_MODE", "prerace")
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--disable-blink-features=AutomationControlled"]
+        )
+        context = browser.new_context(
+            user_agent=HEADERS["User-Agent"],
+            locale="zh-HK",
+            timezone_id="Asia/Hong_Kong",
+            viewport={"width": 1280, "height": 800}
+        )
+        page = context.new_page()
         r_date, r_course, max_race = detect_active_meeting(page)
         print(f"目標賽日: {r_date} | 馬場: {r_course} | 場數: {max_race} | 模式: {mode}")
         if r_date:
