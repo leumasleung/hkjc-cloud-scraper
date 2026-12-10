@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from io import BytesIO
 import os
 import re
 import time
@@ -5,7 +7,9 @@ from datetime import datetime, timezone, timedelta
 
 import google.auth
 import gspread
+from pypdf import PdfReader
 import requests
+from requests.adapters import HTTPAdapter
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
@@ -29,12 +33,21 @@ SCHEMAS = {
     "當日排位與晨操": [
         "賽日", "場次", "馬場欄位", "途程", "班次", "馬號", "烙號", "馬名",
         "原排檔", "實質檔位", "負磅", "騎師", "練馬師", "配備",
-        "晨操14日快操", "騎師親試", "特別因素與獸醫摘要", "馬匹URL"
+        "晨操14日快操", "騎師親試", "特別因素與獸醫摘要", "馬匹URL", "排位PDF試閘與近績"
     ],
     "賽後覆盤與跑道狀態": [
         "賽日", "場次", "馬場欄位", "掛牌", "實測黃金跑線", "實測步速傾向", "劇本3覆蓋", "注碼陣式檢討"
     ]
 }
+
+
+def create_http_session() -> requests.Session:
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    adapter = HTTPAdapter(pool_connections=12, pool_maxsize=12, max_retries=2)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
 
 
 def connect_sheets():
@@ -77,17 +90,17 @@ def parse_int(val: str):
         return ""
 
 
-def safe_goto(page, url: str):
-    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+def safe_goto(page, url: str, wait_table_ms: int = 3500):
+    page.goto(url, wait_until="domcontentloaded", timeout=45000)
     try:
-        page.wait_for_selector("table", timeout=15000)
+        page.wait_for_selector("table", timeout=wait_table_ms)
     except Exception:
         pass
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(600)
 
 
 def detect_active_meeting(page):
-    safe_goto(page, "https://racing.hkjc.com/zh-hk/local/information/racecard")
+    safe_goto(page, "https://racing.hkjc.com/zh-hk/local/information/racecard", wait_table_ms=12000)
     html = page.content()
     combined = page.url + "\n" + html
 
@@ -104,18 +117,46 @@ def detect_active_meeting(page):
     return r_date, r_course, max_race
 
 
+def fetch_starter_pdf_by_brand(session: requests.Session, race_date: str, race_no: int) -> dict:
+    """
+    自動抓取官方排位表 PDF:
+    https://racing.hkjc.com/racing/content/PDF/RaceCard/{YYYYMMDD}_starter_r{N}_chi.pdf
+    並按烙號 (如 H439, L447) 切出該馬在 PDF 內的試閘與近績摘要
+    """
+    yyyymmdd = race_date.replace("/", "").replace("-", "")
+    pdf_url = f"https://racing.hkjc.com/racing/content/PDF/RaceCard/{yyyymmdd}_starter_r{race_no}_chi.pdf"
+    result = {}
+    try:
+        resp = session.get(pdf_url, timeout=15)
+        if resp.status_code != 200 or not resp.content.startswith(b"%PDF"):
+            print(f"第 {race_no} 場排位 PDF 尚未發布或不可用 ({resp.status_code})")
+            return result
+
+        reader = PdfReader(BytesIO(resp.content))
+        raw_text = "\n".join(p.extract_text() or "" for p in reader.pages)
+        clean_text = re.sub(r"[ \t]+", " ", raw_text)
+
+        matches = list(re.finditer(r"\b([A-Z]\d{3})\b", clean_text))
+        for idx, m in enumerate(matches):
+            brand = m.group(1)
+            if brand in result:
+                continue
+            start = max(0, m.start() - 25)
+            end = matches[idx + 1].start() - 25 if idx + 1 < len(matches) else len(clean_text)
+            chunk = re.sub(r"\s+", " ", clean_text[start:end]).strip()
+            result[brand] = chunk[:380]
+
+        print(f"第 {race_no} 場排位 PDF 解析成功，取得 {len(result)} 駒摘要。")
+    except Exception as e:
+        print(f"第 {race_no} 場排位 PDF 解析異常: {e}")
+    return result
+
+
 def parse_racecard_page(page, url: str, default_course: str):
-    """
-    精準解析排位表：
-    1. 提取該場賽道欄位、途程、班次
-    2. 從每列 <a href="...horseid=..."> 提取馬名、horse_id 與完整馬匹資料 URL
-    3. 依表頭名稱動態對齊負磅、騎師、檔位、練馬師、配備，徹底避免欄位位移
-    """
-    safe_goto(page, url)
+    safe_goto(page, url, wait_table_ms=10000)
     soup = BeautifulSoup(page.content(), "html.parser")
     full_text = soup.get_text(" ", strip=True)
 
-    # 提取途程、班次與跑道欄位
     dist_m = re.search(r"(\d{3,4})\s*米", full_text)
     distance = int(dist_m.group(1)) if dist_m else ""
 
@@ -125,7 +166,6 @@ def parse_racecard_page(page, url: str, default_course: str):
     track_m = re.search(r'(草地\s*-\s*"[^"]+"\s*賽道|全天候跑道)', full_text)
     course_label = f"{default_course} ({track_m.group(1)})" if track_m else default_course
 
-    # 定位主排位表格並建立表頭索引
     col_map = {}
     target_table = None
     for tbl in soup.find_all("table"):
@@ -149,7 +189,6 @@ def parse_racecard_page(page, url: str, default_course: str):
             if not tds or not tds[0].isdigit():
                 continue
 
-            # 從該列尋找馬匹超連結 (<a href="...horseid=HK_2022_H439">馬名</a>)
             a_horse = tr.find("a", href=re.compile(r"horseid=", re.I))
             if not a_horse:
                 continue
@@ -176,7 +215,6 @@ def parse_racecard_page(page, url: str, default_course: str):
             raw_draw = parse_int(get_col(["檔位"], 8))
             trainer = get_col(["練馬師"], 9)
             gear = get_col(["配備"], 20)
-            # 防止誤把進口類別當作配備
             if gear in ("PP", "PPG", "ISG"):
                 gear = ""
 
@@ -204,7 +242,7 @@ def parse_racecard_page(page, url: str, default_course: str):
 
 
 def scrape_simple_table_rows(page, url: str):
-    safe_goto(page, url)
+    safe_goto(page, url, wait_table_ms=3000)
     soup = BeautifulSoup(page.content(), "html.parser")
     rows = []
     for tr in soup.find_all("tr"):
@@ -214,15 +252,13 @@ def scrape_simple_table_rows(page, url: str):
     return rows
 
 
-def fetch_horse_profile_and_runs(horse_id: str, known_name: str = "", limit: int = 6):
-    """前往個別馬匹詳細資料 URL 抓取基本資料（PP/PPG/評分/血統）與近 6 場往績"""
+def fetch_horse_profile_and_runs(session: requests.Session, horse_id: str, known_name: str = "", limit: int = 6):
     horse_url = f"https://racing.hkjc.com/zh-hk/local/information/horse?horseid={horse_id}"
     brand_no = horse_id.split("_")[-1]
-    resp = requests.get(horse_url, headers=HEADERS, timeout=20)
+    resp = session.get(horse_url, timeout=15)
     resp.encoding = "utf-8"
     soup = BeautifulSoup(resp.text, "html.parser")
 
-    # 優先採用排位表傳入的中文馬名；若無則從馬匹專頁標題區塊提取
     name_zh = known_name.strip()
     if not name_zh or name_zh == brand_no:
         for tag in soup.find_all(["td", "div", "span"]):
@@ -286,35 +322,41 @@ def fetch_horse_profile_and_runs(horse_id: str, known_name: str = "", limit: int
     return profile, runs
 
 
-def fetch_sectionals_map(page, race_date_ymd: str, race_no: int):
-    """共用 Playwright 瀏覽器讀取分段時間頁，計算末400、末200與餘勢加速差"""
-    yyyy, mm, dd = race_date_ymd.split("-")
-    url = f"https://racing.hkjc.com/zh-hk/local/information/displaysectionaltime?racedate={dd}/{mm}/{yyyy}&RaceNo={race_no}"
-    safe_goto(page, url)
-    soup = BeautifulSoup(page.content(), "html.parser")
+def fetch_sectionals_map(session: requests.Session, race_date_ymd: str, race_no: int) -> dict:
+    """高速 HTTP 讀取靜態分段時間頁，計算末400、末200與餘勢加速差"""
+    if "-" not in race_date_ymd:
+        return {}
+    try:
+        yyyy, mm, dd = race_date_ymd.split("-")
+        url = f"https://racing.hkjc.com/zh-hk/local/information/displaysectionaltime?racedate={dd}/{mm}/{yyyy}&RaceNo={race_no}"
+        resp = session.get(url, timeout=15)
+        resp.encoding = "utf-8"
+        soup = BeautifulSoup(resp.text, "html.parser")
 
-    items = []
-    for tr in soup.find_all("tr"):
-        a = tr.find("a", href=re.compile(r"horseid=", re.I))
-        if not a:
-            continue
-        m = re.search(r"horseid=([A-Z0-9_]+)", a["href"], re.I)
-        if not m:
-            continue
-        hid = m.group(1).upper()
-        secs = [float(x) for x in re.findall(r"\b\d{2}\.\d{2}\b", tr.get_text(" ", strip=True))]
-        if len(secs) >= 3 and abs((secs[-2] + secs[-1]) - secs[-3]) <= 0.05:
-            items.append({
-                "hid": hid,
-                "last_400": secs[-3],
-                "last_200": secs[-1],
-                "delta": round(secs[-1] - secs[-2], 2)
-            })
-    items.sort(key=lambda x: x["last_400"])
-    return {
-        it["hid"]: (it["last_400"], it["last_200"], it["delta"], idx + 1)
-        for idx, it in enumerate(items)
-    }
+        items = []
+        for tr in soup.find_all("tr"):
+            a = tr.find("a", href=re.compile(r"horseid=", re.I))
+            if not a:
+                continue
+            m = re.search(r"horseid=([A-Z0-9_]+)", a["href"], re.I)
+            if not m:
+                continue
+            hid = m.group(1).upper()
+            secs = [float(x) for x in re.findall(r"\b\d{2}\.\d{2}\b", tr.get_text(" ", strip=True))]
+            if len(secs) >= 3 and abs((secs[-2] + secs[-1]) - secs[-3]) <= 0.05:
+                items.append({
+                    "hid": hid,
+                    "last_400": secs[-3],
+                    "last_200": secs[-1],
+                    "delta": round(secs[-1] - secs[-2], 2)
+                })
+        items.sort(key=lambda x: x["last_400"])
+        return {
+            it["hid"]: (it["last_400"], it["last_200"], it["delta"], idx + 1)
+            for idx, it in enumerate(items)
+        }
+    except Exception:
+        return {}
 
 
 def upsert_sheet_rows(ws, key_col_idx: int, new_rows: list):
@@ -341,20 +383,26 @@ def upsert_sheet_rows(ws, key_col_idx: int, new_rows: list):
     ws.update(values=[header] + data_rows, range_name="A1")
 
 
-def run_prerace(ss, page, race_date: str, racecourse: str, max_race: int):
+def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse: str, max_race: int):
+    t0 = time.time()
     ws_card = ss.worksheet("當日排位與晨操")
     ws_horse = ss.worksheet("馬匹檔案")
     ws_runs = ss.worksheet("近6場往績")
 
-    # 讀取現有馬匹最後更新日期（今日已更新者可略過，跨日則自動重抓最新往績）
     today_hkt = datetime.now(HKT).strftime("%Y-%m-%d")
     horse_updated_today = set()
     for r in ws_horse.get_all_values()[1:]:
-        if len(r) >= 12 and r[11].startswith(today_hkt) and r[2] != r[1]:
+        if r and r[-1].startswith(today_hkt) and len(r) >= 3 and r[2] != r[1]:
             horse_updated_today.add(r[0])
 
+    # 讀取已存在且已有末400秒數的往績，免重複下載歷史分段頁
+    existing_sec_by_uid = {}
+    for r in ws_runs.get_all_values()[1:]:
+        if len(r) >= 27 and r[0] and r[23]:
+            existing_sec_by_uid[r[0]] = (r[23], r[24], r[25], r[26])
+
     all_entries = []
-    discovered_horses = {}  # horse_id -> horse_name
+    discovered_horses = {}
 
     for r_no in range(1, max_race + 1):
         base_q = f"racedate={race_date}&Racecourse={racecourse}&RaceNo={r_no}"
@@ -363,6 +411,8 @@ def run_prerace(ss, page, race_date: str, racecourse: str, max_race: int):
             f"https://racing.hkjc.com/zh-hk/local/information/racecard?{base_q}",
             racecourse
         )
+        pdf_map = fetch_starter_pdf_by_brand(session, race_date, r_no)
+
         tw_rows = scrape_simple_table_rows(
             page, f"https://racing.hkjc.com/zh-hk/local/information/localtrackwork?{base_q}"
         )
@@ -425,41 +475,68 @@ def run_prerace(ss, page, race_date: str, racecourse: str, max_race: int):
                 card_info["distance"], card_info["race_class"],
                 hno, bno, hname, rd, actual_draw,
                 item["weight"], jockey_name, item["trainer"], item["gear"],
-                fast_cnt, jockey_trial, " | ".join(notes), item["horse_url"]
+                fast_cnt, jockey_trial, " | ".join(notes),
+                item["horse_url"], pdf_map.get(bno, "")
             ])
 
     ws_card.clear()
     ws_card.update(values=[SCHEMAS["當日排位與晨操"]] + all_entries, range_name="A1")
+    print(f"[{round(time.time() - t0, 1)}s] 排位與 PDF 寫入完成 ({len(all_entries)} 筆)，開始同步馬匹往績...")
 
-    # 自動逐一跳轉每匹出賽馬的詳細馬匹資料 URL 抓取最新評分與近 6 場往績
+    target_horses = [
+        (hid, hname) for hid, hname in sorted(discovered_horses.items())
+        if hid not in horse_updated_today
+    ]
+
     new_profiles = []
-    new_runs = []
-    sectional_cache = {}
+    raw_runs = []
+    missing_sec_keys = set()
 
-    for hid, hname in sorted(discovered_horses.items()):
-        if hid in horse_updated_today:
-            continue
-        try:
-            prof, runs = fetch_horse_profile_and_runs(hid, known_name=hname, limit=6)
-            new_profiles.append(prof)
-            for run in runs:
-                key = (run[6], run[5])
-                if key not in sectional_cache:
-                    sectional_cache[key] = fetch_sectionals_map(page, run[6], run[5])
-                sec_info = sectional_cache[key].get(hid)
-                if sec_info:
-                    run[23], run[24], run[25], run[26] = sec_info
-                new_runs.append(run)
-            time.sleep(0.8)
-        except Exception as e:
-            print(f"抓取 {hid} ({hname}) 失敗: {e}")
+    # 並發抓取個別馬匹詳細資料 URL (4 執行緒)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        future_map = {
+            pool.submit(fetch_horse_profile_and_runs, session, hid, hname, 6): (hid, hname)
+            for hid, hname in target_horses
+        }
+        for fut in as_completed(future_map):
+            hid, hname = future_map[fut]
+            try:
+                prof, runs = fut.result()
+                new_profiles.append(prof)
+                for run in runs:
+                    uid = run[0]
+                    if uid in existing_sec_by_uid:
+                        run[23], run[24], run[25], run[26] = existing_sec_by_uid[uid]
+                    else:
+                        missing_sec_keys.add((run[6], run[5]))
+                    raw_runs.append(run)
+            except Exception as e:
+                print(f"抓取 {hid} ({hname}) 失敗: {e}")
+
+    # 並發補抓缺漏的歷史分段時間頁 (4 執行緒)
+    sectional_cache = {}
+    if missing_sec_keys:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            sec_futures = {
+                pool.submit(fetch_sectionals_map, session, d_ymd, r_no): (d_ymd, r_no)
+                for (d_ymd, r_no) in missing_sec_keys
+            }
+            for fut in as_completed(sec_futures):
+                key = sec_futures[fut]
+                sectional_cache[key] = fut.result()
+
+    for run in raw_runs:
+        if not run[23]:
+            sec_info = sectional_cache.get((run[6], run[5]), {}).get(run[1])
+            if sec_info:
+                run[23], run[24], run[25], run[26] = sec_info
 
     upsert_sheet_rows(ws_horse, 0, new_profiles)
-    upsert_sheet_rows(ws_runs, 0, new_runs)
-    print(f"賽前同步完成：排位 {len(all_entries)} 筆，同步馬匹詳細URL {len(new_profiles)} 匹。")
+    upsert_sheet_rows(ws_runs, 0, raw_runs)
+    print(f"[{round(time.time() - t0, 1)}s] 賽前同步全數完成：更新馬匹 {len(new_profiles)} 匹，往績 {len(raw_runs)} 筆。")
 
 
-def run_postrace(ss, page, race_date: str, racecourse: str, max_race: int):
+def run_postrace(ss, session: requests.Session, race_date: str, max_race: int):
     ws_runs = ss.worksheet("近6場往績")
     existing_runs = ws_runs.get_all_values()
     if len(existing_runs) < 2:
@@ -468,7 +545,7 @@ def run_postrace(ss, page, race_date: str, racecourse: str, max_race: int):
     ymd = race_date.replace("/", "-")
     updated_rows = []
     for r_no in range(1, max_race + 1):
-        sec_map = fetch_sectionals_map(page, ymd, r_no)
+        sec_map = fetch_sectionals_map(session, ymd, r_no)
         for row in existing_runs[1:]:
             if len(row) >= 28 and row[6] == ymd and str(row[5]) == str(r_no):
                 hid = row[1]
@@ -482,6 +559,7 @@ def run_postrace(ss, page, race_date: str, racecourse: str, max_race: int):
 
 def main():
     ss = connect_sheets()
+    session = create_http_session()
     mode = os.environ.get("RUN_MODE", "prerace")
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -499,9 +577,9 @@ def main():
         print(f"目標賽日: {r_date} | 馬場: {r_course} | 場數: {max_race} | 模式: {mode}")
         if r_date:
             if mode == "postrace":
-                run_postrace(ss, page, r_date, r_course, max_race)
+                run_postrace(ss, session, r_date, max_race)
             else:
-                run_prerace(ss, page, r_date, r_course, max_race)
+                run_prerace(ss, page, session, r_date, r_course, max_race)
         browser.close()
 
 
