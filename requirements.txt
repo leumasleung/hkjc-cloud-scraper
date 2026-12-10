@@ -3,3 +3,4 @@ beautifulsoup4==4.12.3
 requests==2.32.3
 gspread==6.1.4
 google-auth==2.36.0
+pypdf==5.1.0
