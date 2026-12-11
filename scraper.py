@@ -85,7 +85,6 @@ def safe_write_sheet(ws, rows: list, chunk_size: int = 2000):
     if old_row_cnt < new_row_cnt or old_col_cnt < new_col_cnt:
         ws.resize(rows=max(old_row_cnt, new_row_cnt + 200), cols=max(old_col_cnt, new_col_cnt))
 
-    # 分批寫入
     for start in range(0, new_row_cnt, chunk_size):
         batch = rows[start:start + chunk_size]
         end_row = start + len(batch)
@@ -93,7 +92,6 @@ def safe_write_sheet(ws, rows: list, chunk_size: int = 2000):
         end_a1 = rowcol_to_a1(end_row, new_col_cnt)
         ws.update(values=batch, range_name=f"{start_a1}:{end_a1}")
 
-    # 只清除新資料範圍以外的殘留舊格，絕不先清後寫
     clear_ranges = []
     if old_row_cnt > new_row_cnt:
         clear_ranges.append(
@@ -108,10 +106,7 @@ def safe_write_sheet(ws, rows: list, chunk_size: int = 2000):
 
 
 def migrate_sheet_by_header(ws, target_headers: list):
-    """
-    欄位名稱自動遷移：當工作表結構升級（新增／移動／刪減欄位）時，
-    依照舊表頭名稱把所有已累積的舊資料搬到對應新欄位，確保舊馬資料零錯位、零遺失。
-    """
+    """欄位名稱自動遷移：結構升級時依舊表頭搬移所有歷史資料，確保舊馬零錯位、零遺失。"""
     all_values = ws.get_all_values()
     if not all_values:
         safe_write_sheet(ws, [target_headers])
@@ -133,7 +128,6 @@ def migrate_sheet_by_header(ws, target_headers: list):
                 new_row.append(row[oi])
             else:
                 new_row.append("")
-        # 若舊表「當日排位與晨操」尚未有 card_uid，自動依 賽日/場次/烙號 補生主鍵
         if ws.title == "當日排位與晨操" and not new_row[0]:
             rd = new_row[1].replace("/", "").replace("-", "")
             rn = new_row[2]
@@ -425,11 +419,7 @@ def parse_racecard_page(page, url: str, default_course: str, race_no: int):
 
 
 def scrape_notes_by_horse(page, url: str, runners: list) -> dict:
-    """
-    修復特別因素／獸醫摘要空白問題：
-    改由每列的 horseid 超連結、馬名、或馬匹編號三重匹配，並聚合同一匹馬的多筆紀錄。
-    回傳 {horse_id: 摘要文字}
-    """
+    """透過 horseid 超連結、烙號、馬名、馬號四重匹配抓取特別因素與獸醫摘要"""
     safe_goto(page, url, wait_table_ms=3000)
     soup = BeautifulSoup(page.content(), "html.parser")
 
@@ -676,12 +666,7 @@ def fetch_sectionals_by_date(page, race_date_ymd: str) -> dict:
 
 
 def upsert_sheet_rows(ws, key_col_idx: int, new_rows: list, sort_fn=None, preserve_nonempty: bool = True):
-    """
-    安全累積合併引擎：
-    - 保留所有未在本次更新清單中的現有馬匹／往績資料（永不刪除）
-    - preserve_nonempty=True：更新既有馬匹時，若新值為空則保留原非空資料，防止一級賽或延遲 PDF 洗白舊資料
-    - 使用 safe_write_sheet 寫入，避免 API 閃斷清表
-    """
+    """安全累積合併引擎：保留所有舊馬資料、空值不洗白舊欄、寫入防縮水熔斷。"""
     if not new_rows:
         return
 
@@ -735,12 +720,7 @@ def upsert_sheet_rows(ws, key_col_idx: int, new_rows: list, sort_fn=None, preser
 
 
 def replace_racedate_and_accumulate(ws, race_date: str, new_entries: list):
-    """
-    「當日排位與晨操」跨賽日累積引擎：
-    - 保留所有過去賽日的歷史排位與晨操紀錄（不刪除）
-    - 僅替換本次 `race_date` 的紀錄（確保同日重跑能剔除最新退賽馬並重算實質檔位）
-    - 按「賽日降冪、場次升冪、馬號升冪」排序，確保最新賽日永遠在最上方
-    """
+    """保留所有歷史賽日排位，只替換本次 race_date 並按賽日降冪置頂排序。"""
     if not new_entries:
         return
 
@@ -755,7 +735,6 @@ def replace_racedate_and_accumulate(ws, race_date: str, new_entries: list):
         r = list(row[:target_len])
         while len(r) < target_len:
             r.append("")
-        # 保留所有非今日賽日的歷史紀錄
         if str(r[1]).strip() != race_date:
             kept_rows.append(r)
 
@@ -797,7 +776,7 @@ def trials_sort_key(row):
 
 
 def backfill_missing_sectionals(ws_runs, page, max_dates: int, t0: float):
-    """由最新賽日往回批量補齊缺漏的末段時間，永遠保留已存數據"""
+    """由最新賽日往回批量補齊缺漏的末段時間，永遠保留已存數據。"""
     latest_runs_vals = ws_runs.get_all_values()
     if len(latest_runs_vals) < 2:
         return
@@ -845,12 +824,20 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
     ws_runs = ss.worksheet("歷季賽績庫")
     ws_trials = ss.worksheet("試閘明細庫")
 
-    # 讀取今日已更新的馬匹（開賽前微調退賽時免重複抓同一日已同步馬匹，節省時間）
+    # 讀取今日已更新且已完成新欄位與試閘同步的馬匹（試閘庫為空時不略過，確保完整補齊）
     today_hkt = datetime.now(HKT).strftime("%Y-%m-%d")
+    horses_with_trials = {
+        r[1] for r in ws_trials.get_all_values()[1:] if len(r) >= 2 and str(r[1]).strip()
+    }
     updated_today = set()
-    if not FORCE_REFRESH:
+    if not FORCE_REFRESH and len(horses_with_trials) > 0:
         for r in ws_horse.get_all_values()[1:]:
-            if len(r) >= 27 and r[26].startswith(today_hkt) and str(r[2]).strip() != str(r[1]).strip():
+            if (
+                len(r) >= 27
+                and r[26].startswith(today_hkt)
+                and str(r[2]).strip() != str(r[1]).strip()
+                and (str(r[24]).strip() != "" or r[0] in horses_with_trials)
+            ):
                 updated_today.add(r[0])
 
     all_entries = []
@@ -976,12 +963,7 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
 
 
 def run_postrace(ss, page, session: requests.Session, race_date: str):
-    """
-    修復賽後自動入庫：
-    1. 從「當日排位與晨操」找出該賽日所有出賽馬
-    2. 重新抓取其馬匹檔案與剛完賽的新增賽績寫入「歷季賽績庫」（不刪除舊馬、不洗白舊欄）
-    3. 立即補齊該賽日全場末段時間與餘勢加速差
-    """
+    """賽後自動入庫：重抓當日出賽馬最新賽果寫入歷季賽績庫並補齊當日末段時間。"""
     t0 = time.time()
     ws_card = ss.worksheet("當日排位與晨操")
     ws_horse = ss.worksheet("馬匹檔案")
@@ -1015,7 +997,6 @@ def run_postrace(ss, page, session: requests.Session, race_date: str):
         upsert_sheet_rows(ws_horse, 0, new_profiles, sort_fn=lambda r: str(r[0]), preserve_nonempty=True)
         upsert_sheet_rows(ws_runs, 0, raw_runs, sort_fn=runs_sort_key, preserve_nonempty=True)
 
-    # 立即補齊今日與其餘缺漏賽日的分段時間
     backfill_missing_sectionals(ws_runs, page, MAX_SEC_DATES_PER_RUN, t0)
     print(f"[{round(time.time() - t0, 1)}s] {race_date} 賽後入庫與分段補齊完成。")
 
