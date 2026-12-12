@@ -14,7 +14,8 @@ AI_SHEET_TITLE = "AI場次分析建議"
 AI_HEADERS = [
     "ai_uid", "賽日", "場次", "更新時間(HKT)", "出擊判定", "判定標籤",
     "場地幾何標籤", "步速預判標籤", "觸發劇本", "建議投注陣式", "建議投注組合",
-    "彩池數學與實賠檢核", "動態PQ開關", "核心推演理據", "魔鬼代言人自檢", "焦點馬定位明細"
+    "彩池數學與實賠檢核", "動態PQ開關", "核心推演理據", "魔鬼代言人自檢", "焦點馬定位明細",
+    "AI勝率排名明細", "最後400米走位推演"
 ]
 
 
@@ -24,7 +25,7 @@ def safe_int(val, default=""):
 
 
 def safe_float(val, default=None):
-    s = str(val or "").strip()
+    s = str(val or "").strip().replace("%", "")
     try:
         return float(s) if s else default
     except ValueError:
@@ -40,14 +41,17 @@ def connect_sheets():
     gc = gspread.authorize(creds)
     ss = gc.open_by_key(os.environ["GOOGLE_SHEET_ID"].strip())
 
-    # 確保「AI場次分析建議」工作表與 16 欄標題已建立
+    # 確保「AI場次分析建議」工作表與 18 欄標題已建立
     titles = {ws.title: ws for ws in ss.worksheets()}
     if AI_SHEET_TITLE not in titles:
         ws = ss.add_worksheet(title=AI_SHEET_TITLE, rows=500, cols=len(AI_HEADERS))
         ws.update(values=[AI_HEADERS], range_name=f"A1:{rowcol_to_a1(1, len(AI_HEADERS))}")
     else:
         ws = titles[AI_SHEET_TITLE]
-        if ws.row_values(1) != AI_HEADERS:
+        existing_headers = ws.row_values(1)
+        if existing_headers != AI_HEADERS:
+            if ws.col_count < len(AI_HEADERS):
+                ws.resize(cols=len(AI_HEADERS))
             ws.update(values=[AI_HEADERS], range_name=f"A1:{rowcol_to_a1(1, len(AI_HEADERS))}")
     return ss
 
@@ -85,6 +89,85 @@ def parse_focus_horses(raw_str: str) -> dict:
                 tag = parts[1][:12] if parts[1] else "焦點馬"
                 note = parts[2] if len(parts) >= 3 else ""
                 result[hno] = (tag, note)
+    return result
+
+
+def parse_win_prob_ranks(raw_str: str) -> dict:
+    """解析 Gemini 寫入之 Q 欄：'2:1:28% || 9:2:19% || 10:3:14%'"""
+    result = {}
+    if not raw_str:
+        return result
+    chunks = [c.strip() for c in raw_str.replace("\n", "||").split("||") if c.strip()]
+    for ch in chunks:
+        parts = [p.strip() for p in ch.split(":")]
+        if len(parts) >= 3:
+            hno = "".join(c for c in parts[0] if c.isdigit())
+            rank = safe_int(parts[1], None)
+            prob = safe_float(parts[2], None)
+            if hno and rank is not None and prob is not None:
+                result[hno] = {"ai_win_rank": rank, "ai_win_prob": round(prob, 1)}
+    return result
+
+
+def parse_gemini_sim_400m(raw_str: str) -> dict:
+    """
+    解析 Gemini 寫入之 R 欄：
+    '馬號:400m馬位:400m疊:終點疊:末400秒:衝線名次:馬位差:跑線簡評'
+    """
+    result = {}
+    if not raw_str:
+        return result
+    chunks = [c.strip() for c in raw_str.replace("\n", "||").split("||") if c.strip()]
+    for ch in chunks:
+        parts = [p.strip() for p in ch.split(":", 7)]
+        if len(parts) >= 7:
+            hno = "".join(c for c in parts[0] if c.isdigit())
+            pos_l = safe_float(parts[1], 3.0)
+            lane_400 = safe_float(parts[2], 2.0)
+            lane_fin = safe_float(parts[3], 2.5)
+            t400 = safe_float(parts[4], 22.8)
+            sim_rank = safe_int(parts[5], 99)
+            margin_l = safe_float(parts[6], 0.0)
+            tactic = parts[7] if len(parts) >= 8 else "AI 推演跑線"
+            if hno and isinstance(sim_rank, int):
+                t400 = max(20.5, min(26.5, t400))
+                t1 = t400 * 0.495
+                t2 = t400 * 0.505
+                v1_mps = 200.0 / t1
+                v2_mps = 200.0 / t2
+                x0 = 400.0 + pos_l * 2.4
+                t_200m = (x0 - 200.0) / v1_mps
+                t_finish = t_200m + 200.0 / v2_mps
+                lane_200 = round((lane_400 + lane_fin) * 0.5, 2)
+                result[hno] = {
+                    "hno": hno,
+                    "source": "gemini_ai",
+                    "pos_400m_lengths": round(pos_l, 2),
+                    "x0": round(x0, 2),
+                    "lane_400": round(lane_400, 2),
+                    "lane_200": lane_200,
+                    "lane_finish": round(lane_fin, 2),
+                    "v1_kmh": round(v1_mps * 3.6, 1),
+                    "v2_kmh": round(v2_mps * 3.6, 1),
+                    "t_200m": round(t_200m, 2),
+                    "t_finish": round(t_finish, 2),
+                    "sim_rank": sim_rank,
+                    "margin_lengths": round(margin_l, 2),
+                    "tactic_note": tactic
+                }
+    # 依 sim_rank 校準衝線時間單調遞增，確保視覺衝線次序與 Gemini 預測名次 100% 一致
+    if result:
+        ordered = sorted(result.values(), key=lambda s: (s["sim_rank"], s["margin_lengths"]))
+        base_win_t = min(s["t_finish"] for s in ordered)
+        base_v2_mps = ordered[0]["v2_kmh"] / 3.6 if ordered[0]["v2_kmh"] > 0 else 17.5
+        for idx, s in enumerate(ordered):
+            if idx == 0:
+                s["t_finish"] = round(base_win_t, 2)
+            else:
+                target_t = base_win_t + (s["margin_lengths"] * 2.4) / base_v2_mps
+                s["t_finish"] = round(max(ordered[idx - 1]["t_finish"] + 0.03, target_t), 2)
+                if s["t_200m"] >= s["t_finish"] - 5.0:
+                    s["t_200m"] = round(s["t_finish"] * 0.5, 2)
     return result
 
 
@@ -144,17 +227,7 @@ def get_std_final_400(std_rows: list, course_code: str, dist: int, r_class: str)
         except Exception:
             continue
 
-    base_map = {
-        1000: 22.55,
-        1200: 22.75,
-        1400: 22.90,
-        1600: 23.15,
-        1650: 23.25,
-        1800: 23.40,
-        2000: 23.60,
-        2200: 23.75,
-        2400: 23.90,
-    }
+    base_map = {1000: 22.55, 1200: 22.75, 1400: 22.90, 1600: 23.15, 1650: 23.25, 1800: 23.40, 2000: 23.60, 2200: 23.75, 2400: 23.90}
     base = base_map.get(dist, 23.00)
     if is_awt:
         base += 0.35
@@ -170,32 +243,25 @@ def parse_wind_speed(wind_str: str) -> float:
     return nums[0] if nums else 15.0
 
 
-def simulate_race_400m(
+def fallback_simulate_and_rank(
     r_cards: list,
-    horse_rows: dict,
     runs_by_hid: dict,
     trials_by_hid: dict,
     focus_map: dict,
+    win_map: dict,
     dist: int,
     course_code: str,
     pace_tag: str,
     std_400: float,
     wind_kmh: float,
     going: str
-) -> dict:
-    """
-    基於 7 表歷史分段（末400/末200/餘勢加速差/沿途走位）、實質檔位、配備與風速，
-    推算每駒由 400m 入直路至終點之縱向馬位、橫向疊數走線與兩段時速。
-    座標系統：
-      - 跑向：右跑去左（x=400 為右側 400m 柱，x=200 為中段 200m 柱，x=0 為左側終點線）。
-      - 橫向：lane=1.0 為上方內欄，lane=6.5~7.0 為下方看台外欄（沙田 1000m 直路賽外欄為下方黃金通道）。
-    """
+):
+    """當 Gemini 尚未填寫 Q/R 欄時的備援計算（與 Gemini 定位與市場賠率對齊）"""
     is_fast_pace = any(k in str(pace_tag) for k in ("偏快", "互燒", "快步速", "消耗"))
     is_slow_pace = any(k in str(pace_tag) for k in ("偏慢", "慢步速", "單頭", "踱步"))
     is_awt = "AWT" in course_code or "泥" in course_code
     is_hv = "HV" in course_code
     is_st_1000 = (not is_awt) and (not is_hv) and (dist == 1000)
-    is_soft = any(k in str(going) for k in ("黏", "軟", "爛"))
 
     raw_runners = []
     for rc in r_cards:
@@ -203,230 +269,90 @@ def simulate_race_400m(
         hid = rc.get("horse_id", "")
         h_runs = runs_by_hid.get(hid, [])
         h_trials = trials_by_hid.get(hid, [])
-
         draw = safe_int(rc.get("實質檔位"), 7)
         if not isinstance(draw, int):
             draw = 7
-        weight = safe_int(rc.get("負磅"), 124)
-        if not isinstance(weight, int):
-            weight = 124
         gear = str(rc.get("配備", "") or "")
         jockey_trial = str(rc.get("騎師親試", "")).strip()
         role_tag, _ = focus_map.get(hno, ("一般", ""))
+        win_odds = safe_float(win_map.get(hno), 20.0)
+        is_unraced = len(h_runs) == 0
 
-        # 1. 推算 400m 處之縱向排位傾向
-        call_400_scores = []
-        weights_seq = [0.50, 0.25, 0.15, 0.10]
-        for idx, run in enumerate(h_runs[:4]):
-            pos_str = str(run.get("沿途走位", "")).strip()
-            tokens = [int(x) for x in pos_str.split() if x.isdigit()]
-            if tokens:
-                c400 = tokens[-2] if len(tokens) >= 2 else tokens[0]
-                call_400_scores.append((c400, weights_seq[idx]))
+        # 400m 排位
+        c400 = 5.5 + (draw - 1) * 0.42 if is_unraced else 3.5 + (draw - 1) * 0.40
+        for run in h_runs[:1]:
+            toks = [int(x) for x in str(run.get("沿途走位", "")).split() if x.isdigit()]
+            if toks:
+                c400 = toks[-2] if len(toks) >= 2 else toks[0]
+        if any(g in gear for g in ("B1", "CP1")):
+            c400 -= 1.4
 
-        if call_400_scores:
-            w_sum = sum(w for _, w in call_400_scores)
-            pace_rank_raw = sum(v * w for v, w in call_400_scores) / w_sum
-        else:
-            pace_rank_raw = 3.5 + (draw - 1) * 0.42
-            if h_trials:
-                t_detail = str(h_trials[0].get("試閘詳情(組別/騎師/途程/時間)", ""))
-                if any(k in t_detail for k in ("放頭", "領放", "前領")):
-                    pace_rank_raw = 2.0
-
-        if any(g in gear for g in ("B1", "BO1", "CP1", "PC1")):
-            pace_rank_raw -= 1.5
-        elif "B-" in gear:
-            pace_rank_raw += 1.2
-
-        if is_st_1000:
-            if draw >= 10:
-                pace_rank_raw -= 0.55
-        else:
-            if draw <= 3:
-                pace_rank_raw -= 0.45
-            elif draw >= 10:
-                pace_rank_raw += 0.45
-
-        # 2. 提取歷史末 400m / 末 200m 秒數
-        split_candidates = []
-        for run in h_runs[:6]:
-            t400 = safe_float(run.get("末400秒數"))
-            t200 = safe_float(run.get("末200秒數"))
-            r_dist = safe_int(run.get("途程"), dist)
-            if t400 and 20.5 <= t400 <= 26.5:
-                dist_adj = (dist - r_dist) * 0.00045 if isinstance(r_dist, int) and r_dist > 0 else 0.0
-                adj_t400 = t400 + dist_adj
-                if t200 and 10.0 <= t200 <= 14.2:
-                    adj_t200 = t200 + dist_adj * 0.55
-                else:
-                    acc_diff = safe_float(run.get("餘勢加速差"), 0.25)
-                    adj_t200 = adj_t400 * 0.5 + acc_diff * 0.5
-                split_candidates.append((adj_t400, adj_t200))
-
-        if split_candidates:
-            split_candidates.sort(key=lambda x: x[0])
-            top_k = split_candidates[:2]
-            base_t400 = sum(x[0] for x in top_k) / len(top_k)
-            base_t200 = sum(x[1] for x in top_k) / len(top_k)
-        else:
-            base_t400 = std_400 + (0.10 if jockey_trial == "是" else 0.28)
-            base_t200 = base_t400 * 0.506
-
+        # 勝率分數（結合賠率隱含勝率與 AI 定位）
+        implied = 1.0 / max(1.2, win_odds)
+        mult = 1.0
+        if any(k in role_tag for k in ("核心", "包廂", "配備變", "降班", "精銳")):
+            mult = 1.25
+        elif any(k in role_tag for k in ("雙重硬傷", "外疊警示", "外檔硬傷", "重創")):
+            mult = 0.72
+        elif is_unraced:
+            mult = 0.75
         raw_runners.append({
-            "hno": hno,
-            "draw": draw,
-            "weight": weight,
-            "gear": gear,
-            "jockey_trial": jockey_trial,
-            "role_tag": role_tag,
-            "pace_rank_raw": pace_rank_raw,
-            "base_t400": base_t400,
-            "base_t200": base_t200,
+            "hno": hno, "draw": draw, "c400": c400, "is_unraced": is_unraced,
+            "role_tag": role_tag, "score": implied * mult
         })
 
-    raw_runners.sort(key=lambda x: (x["pace_rank_raw"], x["draw"]))
-    spread_factor = 0.85 if is_fast_pace else (0.58 if is_slow_pace else 0.72)
+    total_score = sum(x["score"] for x in raw_runners) or 1.0
+    for x in raw_runners:
+        x["ai_win_prob"] = round((x["score"] / total_score) * 100.0, 1)
 
-    sim_items = []
-    for idx, item in enumerate(raw_runners):
-        if idx == 0:
-            pos_400m_lengths = 0.0
-        else:
-            gap = max(0.35, (item["pace_rank_raw"] - raw_runners[idx - 1]["pace_rank_raw"]) * spread_factor)
-            gap = min(gap, 1.35)
-            pos_400m_lengths = round(sim_items[-1]["pos_400m_lengths"] + gap, 2)
+    prob_ranked = sorted(raw_runners, key=lambda x: (-x["ai_win_prob"], int(x["hno"])))
+    prob_map = {}
+    for idx, x in enumerate(prob_ranked, start=1):
+        prob_map[x["hno"]] = {"ai_win_rank": idx, "ai_win_prob": x["ai_win_prob"]}
 
-        draw = item["draw"]
-        # 3. 橫向疊數走線（1.0 = 上方內欄，6.8 = 下方外欄）
+    # 依 ai_win_rank 反推 400m→終點視覺模擬，確保兩者 100% 一致
+    pace_sorted = sorted(raw_runners, key=lambda x: (x["c400"], x["draw"]))
+    sim_map = {}
+    for idx, x in enumerate(pace_sorted):
+        pos_l = round(idx * (0.95 if is_fast_pace else 0.80), 2)
+        d = x["draw"]
         if is_st_1000:
-            # 沙田 1000m 直路賽：看台外欄（下方 6.0-6.8 疊）為黃金跑道
-            if draw >= 10:
-                lane_400, lane_200, lane_finish = 6.5, 6.7, 6.8
-                tactic = f"{draw}檔緊貼下方外欄黃金通道"
-            elif draw >= 6:
-                lane_400, lane_200, lane_finish = 4.5, 5.4, 5.9
-                tactic = f"{draw}檔中檔靠向下外欄衝刺"
-            else:
-                lane_400, lane_200, lane_finish = 1.6, 2.8, 3.8
-                tactic = f"{draw}檔上方內欄較蝕 · 斜切尋遮擋"
-        elif pos_400m_lengths <= 1.2:
-            if draw <= 6:
-                lane_400, lane_200, lane_finish = 1.0, 1.0, 1.1
-                tactic = "貼上方內欄領放省位"
-            else:
-                lane_400, lane_200, lane_finish = 1.8, 1.6, 1.8
-                tactic = "外檔切入二疊跟領"
-        elif pos_400m_lengths <= 4.2:
-            if draw <= 4:
-                lane_400, lane_200, lane_finish = 1.2, 2.0, 2.3
-                tactic = f"{draw}檔黃金包廂 → 250m 移出望空"
-            elif draw <= 8:
-                lane_400, lane_200, lane_finish = 2.4, 2.8, 3.2
-                tactic = "中疊有遮擋跟前衝刺"
-            else:
-                lane_400, lane_200, lane_finish = 3.6, 4.2, 4.6
-                tactic = f"外檔({draw}檔)三四疊蝕位"
+            lane_400, lane_fin = (6.5, 6.8) if d >= 10 else ((4.5, 5.9) if d >= 6 else (1.6, 3.8))
+            tactic = f"{d}檔下方外欄衝刺" if d >= 10 else f"{d}檔靠向外欄"
+        elif pos_l <= 1.5:
+            lane_400, lane_fin = (1.0, 1.1) if d <= 6 else (1.8, 1.8)
+            tactic = "貼上方內欄領放" if d <= 6 else "外檔切入跟領"
+        elif pos_l <= 4.5:
+            lane_400, lane_fin = (1.2, 2.3) if d <= 4 else ((2.4, 3.2) if d <= 8 else (3.6, 4.6))
+            tactic = f"{d}檔包廂移出望空" if d <= 4 else ("中疊跟前衝刺" if d <= 8 else f"{d}檔外疊蝕位")
         else:
-            if draw <= 4:
-                lane_400, lane_200, lane_finish = 1.4, 3.0, 4.2
-                tactic = "內欄留後 → 直路拉出中檔"
-            elif draw <= 9:
-                lane_400, lane_200, lane_finish = 2.5, 3.8, 4.8
-                tactic = "二三疊遮擋 → 外疊衝刺"
-            else:
-                lane_400, lane_200, lane_finish = 3.8, 5.2, 6.2
-                tactic = f"外檔({draw}檔)大外疊追趕"
+            lane_400, lane_fin = (1.5, 4.0) if d <= 4 else ((2.6, 4.8) if d <= 9 else (3.8, 6.2))
+            tactic = "直路拉出外疊衝刺"
 
-        if is_awt and lane_400 <= 1.5 and pos_400m_lengths > 1.5:
-            tactic += " (泥地內欄受泥頭)"
-
-        t_400_200 = max(9.8, item["base_t400"] - item["base_t200"])
-        t_200_0 = max(10.0, item["base_t200"])
-
-        dl1 = abs(lane_200 - lane_400)
-        dl2 = abs(lane_finish - lane_200)
-        if is_st_1000:
-            # 1000m 外欄更快，上方內欄較慢
-            extra_m1 = (math.hypot(200.0, dl1 * 1.1) - 200.0) + max(0.0, 5.5 - lane_400) * 0.28
-            extra_m2 = (math.hypot(200.0, dl2 * 1.1) - 200.0) + max(0.0, 5.8 - lane_finish) * 0.32
-        else:
-            extra_m1 = (math.hypot(200.0, dl1 * 1.35) - 200.0) + max(0.0, lane_400 - 2.2) * 0.35
-            extra_m2 = (math.hypot(200.0, dl2 * 1.35) - 200.0) + max(0.0, lane_finish - 2.5) * 0.45
-
-        wt_delta = (item["weight"] - 124) * 0.0055
-        t_400_200 += wt_delta
-        t_200_0 += wt_delta * 1.15
-
-        if wind_kmh >= 30.0:
-            wind_scale = min(1.5, (wind_kmh - 25.0) / 25.0)
-            if not is_st_1000:
-                if lane_400 >= 3.2:
-                    t_400_200 += 0.07 * wind_scale
-                if lane_finish >= 3.8 or pos_400m_lengths <= 0.8:
-                    t_200_0 += 0.09 * wind_scale
-                elif lane_400 <= 2.2 and 1.2 <= pos_400m_lengths <= 4.5:
-                    t_200_0 -= 0.04 * wind_scale
-
-        if is_awt and lane_400 <= 1.6 and pos_400m_lengths >= 1.8:
-            t_400_200 += 0.14
-            t_200_0 += 0.14
-
-        if is_soft and lane_finish <= 1.5:
-            t_200_0 += 0.08
-
-        if is_fast_pace:
-            if pos_400m_lengths <= 1.2:
-                t_200_0 += 0.24
-            elif pos_400m_lengths >= 4.5:
-                t_200_0 -= 0.09
-        elif is_slow_pace:
-            if pos_400m_lengths <= 1.2:
-                t_200_0 -= 0.16
-            elif pos_400m_lengths >= 4.5:
-                t_200_0 += 0.10
-
-        if item["jockey_trial"] == "是":
-            t_200_0 -= 0.05
-        if "TT1" in item["gear"]:
-            t_200_0 -= 0.04
-
-        v1_mps = 200.0 / t_400_200
-        v2_mps = 200.0 / t_200_0
-
-        x0 = 400.0 + pos_400m_lengths * 2.4
-        dist_phase1 = (x0 - 200.0) + extra_m1
-        dist_phase2 = 200.0 + extra_m2
-
-        t_200m = dist_phase1 / v1_mps
-        t_finish = t_200m + dist_phase2 / v2_mps
-
-        sim_items.append({
-            "hno": item["hno"],
-            "pos_400m_lengths": pos_400m_lengths,
-            "x0": round(x0, 2),
-            "lane_400": round(lane_400, 2),
-            "lane_200": round(lane_200, 2),
-            "lane_finish": round(lane_finish, 2),
-            "v1_kmh": round(v1_mps * 3.6, 1),
-            "v2_kmh": round(v2_mps * 3.6, 1),
-            "t_200m": round(t_200m, 2),
-            "t_finish": round(t_finish, 2),
+        rank = prob_map[x["hno"]]["ai_win_rank"]
+        margin_l = 0.0 if rank == 1 else round((rank - 1) * 0.72, 2)
+        t_fin = round(std_400 + margin_l * 0.14, 2)
+        x0 = round(400.0 + pos_l * 2.4, 2)
+        t_200 = round(t_fin * ((x0 - 200.0) / x0), 2)
+        v1 = round(((x0 - 200.0) / max(1.0, t_200)) * 3.6, 1)
+        v2 = round((200.0 / max(1.0, t_fin - t_200)) * 3.6, 1)
+        sim_map[x["hno"]] = {
+            "hno": x["hno"],
+            "source": "fallback_aligned",
+            "pos_400m_lengths": pos_l,
+            "x0": x0,
+            "lane_400": lane_400,
+            "lane_200": round((lane_400 + lane_fin) * 0.5, 2),
+            "lane_finish": lane_fin,
+            "v1_kmh": v1,
+            "v2_kmh": v2,
+            "t_200m": t_200,
+            "t_finish": t_fin,
+            "sim_rank": rank,
+            "margin_lengths": margin_l,
             "tactic_note": tactic
-        })
-
-    ranked = sorted(sim_items, key=lambda x: x["t_finish"])
-    win_t = ranked[0]["t_finish"] if ranked else 22.8
-    win_v2_mps = (ranked[0]["v2_kmh"] / 3.6) if ranked else 17.5
-
-    result_map = {}
-    for rank_idx, s in enumerate(ranked, start=1):
-        margin_l = 0.0 if rank_idx == 1 else round(((s["t_finish"] - win_t) * win_v2_mps) / 2.4, 2)
-        s["sim_rank"] = rank_idx
-        s["margin_lengths"] = margin_l
-        result_map[s["hno"]] = s
-
-    return result_map
+        }
+    return prob_map, sim_map
 
 
 def main():
@@ -523,20 +449,21 @@ def main():
         )
 
         pace_tag = a_row.get("步速預判標籤") or f"{dist}m · 待分析"
+        bet_combo = a_row.get("建議投注組合") or "待 Gemini 排程任務寫入組合"
         std_400 = get_std_final_400(std_rows, course_label, dist, r_class)
-        sim_map = simulate_race_400m(
-            r_cards=r_cards,
-            horse_rows=horse_rows,
-            runs_by_hid=runs_by_hid,
-            trials_by_hid=trials_by_hid,
-            focus_map=focus_map,
-            dist=dist,
-            course_code=course_label,
-            pace_tag=pace_tag,
-            std_400=std_400,
-            wind_kmh=wind_kmh,
-            going=going_str
+
+        # 優先直接讀取 Gemini 寫入的 Q 欄（AI勝率排名明細）與 R 欄（最後400米走位推演）
+        gemini_prob_map = parse_win_prob_ranks(a_row.get("AI勝率排名明細", ""))
+        gemini_sim_map = parse_gemini_sim_400m(a_row.get("最後400米走位推演", ""))
+
+        fb_prob_map, fb_sim_map = fallback_simulate_and_rank(
+            r_cards=r_cards, runs_by_hid=runs_by_hid, trials_by_hid=trials_by_hid,
+            focus_map=focus_map, win_map=win_map, dist=dist, course_code=course_label,
+            pace_tag=pace_tag, std_400=std_400, wind_kmh=wind_kmh, going=going_str
         )
+
+        final_prob_map = {**fb_prob_map, **gemini_prob_map}
+        final_sim_map = {**fb_sim_map, **gemini_sim_map}
 
         runners_ui = []
         for rc in r_cards:
@@ -545,6 +472,7 @@ def main():
             hprof = horse_rows.get(hid, {})
             imp = hprof.get("進口類別(PP/PPG)", "")
             role_tag, role_note = focus_map.get(hno, ("一般", ""))
+            p_info = final_prob_map.get(hno, {})
 
             runners_ui.append({
                 "no": safe_int(hno, 0),
@@ -565,7 +493,9 @@ def main():
                 "form": format_runner_form(runs_by_hid.get(hid, []), trials_by_hid.get(hid, []), imp, rc.get("同場同程戰績", "")),
                 "role_tag": role_tag,
                 "role_note": role_note,
-                "sim_400m": sim_map.get(hno)
+                "ai_win_rank": p_info.get("ai_win_rank"),
+                "ai_win_prob": p_info.get("ai_win_prob"),
+                "sim_400m": final_sim_map.get(hno)
             })
 
         races_output.append({
@@ -584,7 +514,7 @@ def main():
             "geometry_tag": a_row.get("場地幾何標籤") or course_label,
             "script_tag": a_row.get("觸發劇本") or "預設 PASS 觀望中",
             "bet_mode": a_row.get("建議投注陣式") or "完全忍手不下注 (PASS)",
-            "bet_combo": a_row.get("建議投注組合") or "待 Gemini 排程任務寫入組合",
+            "bet_combo": bet_combo,
             "pool_math": a_row.get("彩池數學與實賠檢核") or "待寫入 Q/PQ 實賠底線檢核",
             "pq_switch": a_row.get("動態PQ開關") or "關閉",
             "reasons": reasons_list,
@@ -616,7 +546,7 @@ def main():
     with open("dashboard_data.json", "w", encoding="utf-8") as f:
         json.dump(dashboard_payload, f, ensure_ascii=False, indent=2)
 
-    print(f"dashboard_data.json 更新完成：共 {len(races_output)} 場（含 {len(ai_by_race)} 場 Gemini 分析及 400m 運動學模擬）。")
+    print(f"dashboard_data.json 更新完成：共 {len(races_output)} 場（含 {len(ai_by_race)} 場 Gemini 分析、AI 勝率排名及同步 400m 走位）。")
 
 
 if __name__ == "__main__":
