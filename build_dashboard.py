@@ -210,7 +210,7 @@ def main():
                 "name": rc["馬名"],
                 "import_type": imp,
                 "rating": int(hprof["現時評分"]) if str(hprof.get("現時評分", "")).isdigit() else "",
-                "draw": int(rc["實質檔位"]) if str(rc["實質檔位", "")).isdigit() else "",
+                "draw": int(str(rc.get("實質檔位", "")).strip()) if str(rc.get("實質檔位", "")).strip().isdigit() else "",
                 "weight": int(rc["負磅"]) if str(rc["負磅", "")).isdigit() else "",
                 "jockey": rc["騎師"],
                 "trainer": hprof.get("練馬師", ""),
