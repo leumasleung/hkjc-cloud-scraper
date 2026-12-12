@@ -1510,7 +1510,7 @@ def run_weather(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=
         if r1_dt:
             mins_to_r1 = (r1_dt - now_hkt).total_seconds() / 60.0
             end_buffer_mins = -(max_race * 35 + 30)
-            if not (end_buffer_mins <= mins_to_r1 <= 135):
+            if not (end_buffer_mins <= mins_to_r1 <= 160):
                 print(
                     f"目前時間 {now_hkt.strftime('%H:%M')} 距離頭場 ({r1_dt.strftime('%H:%M')}) "
                     f"約 {int(round(mins_to_r1))} 分鐘，不在「開賽前2小時至尾場」監測窗口，略過。"
