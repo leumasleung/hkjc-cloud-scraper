@@ -1,26 +1,30 @@
-name: HKJC 賽馬資料庫雲端全自動抓取
+name: HKJC 賽馬資料庫雲端全自動抓取與儀表板更新
 
 on:
   schedule:
-    # 1. 每日三次賽前同步 (HKT 08:15 抓清晨退出馬與實質檔位 / 14:15 抓12點新排位與開盤 / 21:15 晚間補齊)
+    # 1. 每日三次賽前同步 (HKT 08:15 清晨退出馬 / 14:15 新排位與開盤 / 21:15 晚間補齊)
     - cron: '15 0,6,13 * * *'
-    # 2. 每日每小時天氣、跑道與賠率監測 (HKT 09:20 - 23:20 錯峰執行，僅在賽日頭場前2.5小時至尾場抓取)
+    # 2. 每日每小時天氣、跑道與賠率監測 (HKT 09:20 - 23:20 僅在賽日頭場前2.5小時至尾場抓取)
     - cron: '20 1-15 * * *'
-    # 3. 每日兩次賽後入庫 (HKT 19:45 覆蓋日賽 / 00:20 覆蓋夜賽及最終競賽事件報告)
+    # 3. 每日兩次把 Gemini 排程分析結果同步至 HTML 網頁 (HKT 11:30 & 15:10，緊隨 Gemini 任務之後)
+    - cron: '30 3 * * *'
+    - cron: '10 7 * * *'
+    # 4. 每日兩次賽後入庫 (HKT 19:45 日賽 / 00:20 夜賽及最終競賽事件報告)
     - cron: '45 11 * * *'
     - cron: '20 16 * * *'
 
   workflow_dispatch:
     inputs:
       run_mode:
-        description: '執行模式 (prerace=全庫同步 / odds=即時獨贏位置連贏位置Q / weather=天氣+賠率 / postrace=賽後入庫)'
+        description: '執行模式 (prerace=全庫同步 / odds=即時賠率 / weather=天氣+賠率 / build_html=僅更新HTML網頁 / postrace=賽後入庫)'
         required: true
-        default: 'prerace'
+        default: 'build_html'
         type: choice
         options:
           - prerace
           - odds
           - weather
+          - build_html
           - postrace
       race_date:
         description: '指定賽日 (YYYY/MM/DD，留空則自動偵測最新賽日)'
@@ -32,7 +36,7 @@ on:
         default: ''
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -55,12 +59,15 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: 安裝依賴套件與 Chromium 無頭瀏覽器
-        run: |
-          pip install -r requirements.txt
-          python -m playwright install chromium --with-deps
+      - name: 安裝 Python 依賴套件
+        run: pip install -r requirements.txt
+
+      - name: 安裝 Chromium 無頭瀏覽器 (僅爬蟲模式需要)
+        if: ${{ github.event.inputs.run_mode != 'build_html' && github.event.schedule != '30 3 * * *' && github.event.schedule != '10 7 * * *' }}
+        run: python -m playwright install chromium --with-deps
 
       - name: 執行雲端自動抓取並寫入 Google Sheets
+        if: ${{ github.event.inputs.run_mode != 'build_html' && github.event.schedule != '30 3 * * *' && github.event.schedule != '10 7 * * *' }}
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           RACE_DATE: ${{ github.event.inputs.race_date || '' }}
@@ -71,3 +78,20 @@ jobs:
                 (github.event.schedule == '20 1-15 * * *' && 'weather' ||
                 ((github.event.schedule == '45 11 * * *' || github.event.schedule == '20 16 * * *') && 'postrace' || 'prerace')) }}
         run: python scraper.py
+
+      - name: 讀取 Google Sheets 產出最新 dashboard_data.json
+        env:
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+        run: python build_dashboard.py
+
+      - name: 自動更新 dashboard_data.json 至 GitHub Pages
+        run: |
+          git config user.name "hkjc-bot"
+          git config user.email "hkjc-bot@users.noreply.github.com"
+          git add dashboard_data.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: sync dashboard_data.json from Google Sheets ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+            git push
+          else
+            echo "dashboard_data.json 無變更，略過推送。"
+          fi
