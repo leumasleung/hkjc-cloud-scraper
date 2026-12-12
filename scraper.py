@@ -22,7 +22,7 @@ SEASONS_TO_KEEP = int(os.environ.get("SEASONS_TO_KEEP", "3"))
 MAX_HIST_DATES_PER_RUN = int(os.environ.get("MAX_HIST_DATES", "18"))
 # 設為 "1" 可強制重抓今日已更新過的馬匹檔案
 FORCE_REFRESH = os.environ.get("FORCE_REFRESH", "0") == "1"
-# 設為 "1"（手動執行時）忽略開賽前2小時時間窗限制，立即抓取一次天氣與跑道狀況
+# 設為 "1"（手動執行時）忽略開賽前2小時時間窗限制，立即抓取一次天氣與賠率
 FORCE_WEATHER = os.environ.get("FORCE_WEATHER", "0") == "1"
 # 設為 "1" 可強制重新抓取跑道標準與紀錄時間
 FORCE_COURSE_TIME = os.environ.get("FORCE_COURSE_TIME", "0") == "1"
@@ -31,7 +31,7 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
 
-# 正規化 7 表架構（全表支援跨賽日安全累積與自動欄位遷移）
+# 正規化 8 表架構（全表支援跨賽日安全累積與自動欄位遷移）
 SCHEMAS = {
     "馬匹檔案": [
         "horse_id", "烙號", "馬名", "英文名", "進口類別(PP/PPG)", "出生地/馬齡",
@@ -60,6 +60,12 @@ SCHEMAS = {
         "weather_uid", "賽日", "馬場", "擷取時間(HKT)", "距首場開賽(分鐘)",
         "草地掛牌", "泥地掛牌", "硬度指數(Penetrometer)", "草地水份/測濕讀數",
         "降雨量與天氣", "直路風向風速", "風力強度分級", "各點位風速明細", "跑道及天氣備註"
+    ],
+    "賠率走勢與彩池快照": [
+        "odds_uid", "賽日", "場次", "馬場", "擷取時間(HKT)", "距首場開賽(分鐘)",
+        "獨贏賠率(WIN)", "位置賠率(PLA)", "前3熱門(獨贏)", "熱門變動與落飛提示",
+        "連贏熱門前15(QIN)", "連贏完整矩陣(QIN_ALL)",
+        "位置Q熱門前15(QPL)", "位置Q完整矩陣(QPL_ALL)", "來源URL"
     ],
     "跑道標準與紀錄時間": [
         "course_time_uid", "馬場跑道", "途程", "班次", "標準時間", "標準完賽秒數",
@@ -173,7 +179,7 @@ def connect_sheets():
 
 
 def time_str_to_seconds(t_str: str):
-    if not t_str or t_str.strip() in ("-", "---", "-"):
+    if not t_str or t_str.strip() in ("-", "---"):
         return ""
     parts = re.split(r"[:.]", t_str.strip())
     try:
@@ -244,6 +250,207 @@ def detect_active_meeting(page):
     return r_date, r_course, max_race, r1_dt
 
 
+# ==========================================
+# 1. 獨贏 / 位置 / 連贏 / 位置Q 賠率抓取模組
+# ==========================================
+
+def _extract_pools_recursive(obj, pools_acc: dict):
+    """遞迴掃描 HKJC GraphQL JSON 回應中的 pmPools (WIN / PLA / QIN / QPL)"""
+    if isinstance(obj, dict):
+        o_type = obj.get("oddsType")
+        nodes = obj.get("oddsNodes")
+        if o_type in ("WIN", "PLA", "QIN", "QPL") and isinstance(nodes, list):
+            target_dict = pools_acc.setdefault(o_type, {})
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                comb = str(node.get("combString", "")).strip()
+                val_raw = node.get("oddsValue")
+                if not comb or val_raw in (None, "", "SCR", "---", "-"):
+                    continue
+                try:
+                    val_f = float(val_raw)
+                    if val_f > 0:
+                        # 標準化組合鍵：單號轉整數字串 "1"，雙號依小到大排序 "1-3"
+                        parts = [str(int(p)) for p in re.findall(r"\d+", comb)]
+                        if len(parts) == 1:
+                            target_dict[parts[0]] = val_f
+                        elif len(parts) == 2:
+                            p_sorted = sorted(parts, key=int)
+                            target_dict[f"{p_sorted[0]}-{p_sorted[1]}"] = val_f
+                except (ValueError, TypeError):
+                    continue
+        for v in obj.values():
+            _extract_pools_recursive(v, pools_acc)
+    elif isinstance(obj, list):
+        for item in obj:
+            _extract_pools_recursive(item, pools_acc)
+
+
+def _format_odds_val(v: float) -> str:
+    return f"{v:.1f}" if v < 100 else f"{int(round(v))}"
+
+
+def scrape_race_odds_snapshot(page, race_date: str, racecourse: str, race_no: int, r1_dt=None, baseline_win_map: dict = None):
+    """
+    開啟 https://bet.hkjc.com/ch/racing/wpq/{YYYY-MM-DD}/{ST|HV}/{RaceNo}
+    透過攔截 GraphQL JSON（輔以 wp 頁面與 DOM 備援）一次取得：
+    獨贏 (WIN)、位置 (PLA)、連贏 (QIN)、位置Q (QPL) 完整賠率與落飛異動。
+    """
+    date_hyphen = race_date.replace("/", "-")
+    wpq_url = f"https://bet.hkjc.com/ch/racing/wpq/{date_hyphen}/{racecourse}/{race_no}"
+    wp_url = f"https://bet.hkjc.com/ch/racing/wp/{date_hyphen}/{racecourse}/{race_no}"
+
+    pools_acc = {"WIN": {}, "PLA": {}, "QIN": {}, "QPL": {}}
+
+    def handle_response(resp):
+        if "graphql" in resp.url.lower() and resp.status == 200:
+            try:
+                data = resp.json()
+                _extract_pools_recursive(data, pools_acc)
+            except Exception:
+                pass
+
+    page.on("response", handle_response)
+    try:
+        page.goto(wpq_url, wait_until="domcontentloaded", timeout=35000)
+        page.wait_for_timeout(2200)
+
+        # 若 wpq 頁面未順帶載入 WIN/PLA，補開一次 wp 頁面觸發 GraphQL
+        if not pools_acc["WIN"] or not pools_acc["PLA"]:
+            page.goto(wp_url, wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1600)
+    except Exception as e:
+        print(f"第 {race_no} 場賠率頁面載入異常: {e}")
+    finally:
+        try:
+            page.remove_listener("response", handle_response)
+        except Exception:
+            pass
+
+    win_map = pools_acc["WIN"]
+    pla_map = pools_acc["PLA"]
+    qin_map = pools_acc["QIN"]
+    qpl_map = pools_acc["QPL"]
+
+    if not win_map and not qin_map:
+        return None
+
+    now_hkt = datetime.now(HKT)
+    yyyymmdd = race_date.replace("/", "").replace("-", "")
+    odds_uid = f"{yyyymmdd}_R{race_no}_{now_hkt.strftime('%H%M')}"
+    capture_str = now_hkt.strftime("%Y-%m-%d %H:%M")
+    mins_to_r1 = int(round((r1_dt - now_hkt).total_seconds() / 60.0)) if r1_dt else ""
+
+    # 1. 獨贏 & 位置格式化
+    sorted_horses = sorted(set(win_map.keys()) | set(pla_map.keys()), key=int)
+    win_str = " | ".join(f"{h}:{_format_odds_val(win_map[h])}" for h in sorted_horses if h in win_map)
+    pla_str = " | ".join(f"{h}:{_format_odds_val(pla_map[h])}" for h in sorted_horses if h in pla_map)
+
+    # 2. 前 3 熱門（獨贏）
+    top3_win = sorted(win_map.items(), key=lambda kv: kv[1])[:3]
+    top3_str = " / ".join(f"{h}號({_format_odds_val(v)}倍)" for h, v in top3_win) if top3_win else ""
+
+    # 3. 熱門變動與落飛提示（對比當日最早一筆快照）
+    steam_alerts = []
+    if baseline_win_map and win_map:
+        for h in sorted(win_map.keys(), key=int):
+            if h in baseline_win_map and baseline_win_map[h] > 0:
+                old_v = baseline_win_map[h]
+                new_v = win_map[h]
+                pct = (new_v - old_v) / old_v * 100.0
+                if pct <= -20.0 and new_v <= 25.0:
+                    steam_alerts.append(
+                        f"🔥落飛:{h}號({_format_odds_val(old_v)}→{_format_odds_val(new_v)}, {int(round(pct))}%)"
+                    )
+                elif pct >= 35.0 and old_v <= 15.0:
+                    steam_alerts.append(
+                        f"⬆️回飛:{h}號({_format_odds_val(old_v)}→{_format_odds_val(new_v)}, +{int(round(pct))}%)"
+                    )
+    steam_str = " | ".join(steam_alerts) if steam_alerts else ("基準快照(無前值對比)" if not baseline_win_map else "無顯著落飛(≥20%)")
+
+    # 4. 連贏 (QIN) 熱門前 15 + 完整矩陣
+    def pair_sort_key(kv):
+        a, b = kv[0].split("-")
+        return (int(a), int(b))
+
+    qin_by_odds = sorted(qin_map.items(), key=lambda kv: kv[1])
+    qin_top15_str = " | ".join(f"{k}:{_format_odds_val(v)}" for k, v in qin_by_odds[:15])
+    qin_all_str = " | ".join(f"{k}:{_format_odds_val(v)}" for k, v in sorted(qin_map.items(), key=pair_sort_key))
+
+    # 5. 位置Q (QPL) 熱門前 15 + 完整矩陣
+    qpl_by_odds = sorted(qpl_map.items(), key=lambda kv: kv[1])
+    qpl_top15_str = " | ".join(f"{k}:{_format_odds_val(v)}" for k, v in qpl_by_odds[:15])
+    qpl_all_str = " | ".join(f"{k}:{_format_odds_val(v)}" for k, v in sorted(qpl_map.items(), key=pair_sort_key))
+
+    return [
+        odds_uid, race_date, race_no, racecourse, capture_str, mins_to_r1,
+        win_str, pla_str, top3_str, steam_str,
+        qin_top15_str, qin_all_str,
+        qpl_top15_str, qpl_all_str, wpq_url
+    ]
+
+
+def odds_sort_key(row):
+    """按 賽日降冪、擷取時間降冪、場次升冪 排列，確保最新時段各場次緊密置頂"""
+    dt = str(row[1]) if len(row) > 1 else ""
+    ts = str(row[4]) if len(row) > 4 else ""
+    try:
+        rno = int(row[2])
+    except (ValueError, TypeError):
+        rno = 99
+    inv_dt = "".join(chr(255 - ord(c)) for c in dt) if dt else "\xff"
+    inv_ts = "".join(chr(255 - ord(c)) for c in ts) if ts else "\xff"
+    return (inv_dt, inv_ts, rno)
+
+
+def parse_win_map_from_cell(cell_str: str) -> dict:
+    res = {}
+    for part in str(cell_str).split("|"):
+        if ":" in part:
+            k, v = part.split(":", 1)
+            try:
+                res[k.strip()] = float(v.strip())
+            except ValueError:
+                pass
+    return res
+
+
+def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=None):
+    """批量抓取整日所有場次的 獨贏、位置、連贏、位置Q 賠率並寫入《賠率走勢與彩池快照》"""
+    ws_odds = ss.worksheet("賠率走勢與彩池快照")
+    existing = ws_odds.get_all_values()[1:]
+
+    # 找出當日各場次最早一筆快照作為落飛對比基準
+    earliest_by_race = {}  # rno -> (ts, win_map)
+    for r in existing:
+        if len(r) >= 7 and str(r[1]).strip() == race_date:
+            try:
+                rno = int(r[2])
+            except (ValueError, TypeError):
+                continue
+            ts = str(r[4]).strip()
+            if rno not in earliest_by_race or ts < earliest_by_race[rno][0]:
+                earliest_by_race[rno] = (ts, parse_win_map_from_cell(r[6]))
+
+    new_rows = []
+    for r_no in range(1, max_race + 1):
+        base_map = earliest_by_race[r_no][1] if r_no in earliest_by_race else None
+        row = scrape_race_odds_snapshot(page, race_date, racecourse, r_no, r1_dt, base_map)
+        if row:
+            new_rows.append(row)
+
+    if new_rows:
+        upsert_sheet_rows(ws_odds, 0, new_rows, sort_fn=odds_sort_key, preserve_nonempty=False)
+        print(f"彩池賠率快照寫入完成：共 {len(new_rows)}/{max_race} 場（含 WIN/PLA/QIN/QPL 完整矩陣）。")
+    else:
+        print(f"賽日 {race_date} 彩池尚未開售或暫無賠率數據。")
+
+
+# ==========================================
+# 2. 跑道標準時間、班次紀錄與參考分段模組
+# ==========================================
+
 def normalize_class_label(raw_cls: str) -> str:
     s = raw_cls.strip()
     mapping = {
@@ -258,15 +465,10 @@ def normalize_class_label(raw_cls: str) -> str:
 
 
 def scrape_course_standards_and_records(page) -> list:
-    """
-    抓取 https://racing.hkjc.com/zh-hk/local/page/racing-course-time#StandardSectional
-    整合：1. 跑道標準時間  2. 班次紀錄時間  3. 參考分段時間（含標準800-400與末400秒數）
-    """
     url = "https://racing.hkjc.com/zh-hk/local/page/racing-course-time#StandardSectional"
     safe_goto(page, url, wait_table_ms=10000)
     page.wait_for_timeout(1500)
 
-    # 嘗試點擊分頁確保所有隱藏表格已渲染
     for tab_txt in ("跑道標準時間", "班次紀錄時間", "參考分段時間"):
         try:
             loc = page.locator(f"text={tab_txt}").first
@@ -278,29 +480,21 @@ def scrape_course_standards_and_records(page) -> list:
 
     soup = BeautifulSoup(page.content(), "html.parser")
     now_str = datetime.now(HKT).strftime("%Y-%m-%d %H:%M")
-
-    # records_map[(track, dist, cls)] = dict(...)
     records_map = {}
 
     def ensure_rec(trk: str, dist: str, cls: str):
         key = (trk, dist, cls)
         if key not in records_map:
             records_map[key] = {
-                "std_time": "",
-                "rec_time": "",
-                "early_segs": "",
-                "sec_800_400": "",
-                "sec_last_400": "",
-                "all_segs": ""
+                "std_time": "", "rec_time": "", "early_segs": "",
+                "sec_800_400": "", "sec_last_400": "", "all_segs": ""
             }
         return records_map[key]
 
-    # 1. 解析矩陣表格（跑道標準時間 & 班次紀錄時間）
     matrix_tables = []
     for tbl in soup.find_all("table"):
         txt = tbl.get_text(" ", strip=True)
         if "沙田草地跑道" in txt and "跑馬地草地跑道" in txt and "分級賽" in txt:
-            # 判斷此表屬於「班次紀錄時間」或「跑道標準時間」
             prev_text = ""
             prev_el = tbl.find_previous(["h1", "h2", "h3", "h4", "div", "p"])
             if prev_el:
@@ -334,7 +528,6 @@ def scrape_course_standards_and_records(page) -> list:
                         else:
                             rec["std_time"] = val
 
-    # 2. 解析「參考分段時間」子表格（按沙田草地、跑馬地草地、沙田全天候跑道分段）
     current_sec_track = "沙田草地跑道"
     for el in soup.find_all(["h1", "h2", "h3", "h4", "div", "span", "table"]):
         if el.name != "table":
@@ -343,7 +536,6 @@ def scrape_course_standards_and_records(page) -> list:
                 current_sec_track = t
             continue
 
-        # 檢查是否為參考分段子表（標題列含「途程(米)」與「400米-終點」）
         trs = el.find_all("tr")
         if len(trs) < 2:
             continue
@@ -351,7 +543,6 @@ def scrape_course_standards_and_records(page) -> list:
         if not any("400米-終點" in h for h in hdrs) or not any("標準時間" in h for h in hdrs):
             continue
 
-        # 過濾掉空白佔位欄，取得實際分段欄名（如 起點-800米, 800-400米, 400米-終點）
         seg_headers = [h for h in hdrs[3:] if h]
         current_dist = ""
         for tr in trs[1:]:
@@ -376,7 +567,6 @@ def scrape_course_standards_and_records(page) -> list:
             if not rec["std_time"]:
                 rec["std_time"] = std_t
 
-            # 對齊分段標籤與數值（從右至左對齊，確保 800-400米 與 400米-終點 精準無誤）
             paired = []
             if len(seg_vals) >= len(seg_headers) and seg_headers:
                 aligned_vals = seg_vals[-len(seg_headers):]
@@ -422,6 +612,10 @@ def scrape_course_standards_and_records(page) -> list:
     print(f"跑道標準與紀錄時間抓取完成：共 {len(rows)} 筆基準紀錄。")
     return rows
 
+
+# ==========================================
+# 3. 天氣與風向風速監測模組 (WindTracker)
+# ==========================================
 
 def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=None) -> list:
     url = "https://racing.hkjc.com/zh-hk/local/info/windtracker"
@@ -546,6 +740,10 @@ def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=Non
         "｜".join(notes_parts)
     ]
 
+
+# ==========================================
+# 4. 排位、PDF、晨操、試閘、賽績與競賽事件模組
+# ==========================================
 
 def extract_track_detail(text: str) -> str:
     if "全天候跑道" in text:
@@ -929,7 +1127,6 @@ def fetch_horse_profile_runs_and_trials(
                     s_clean = current_season.replace("/", "") or "NA"
                     run_uid = f"{s_clean}_{race_no}_{brand_no}"
                     dt_str = normalize_dmy_to_ymd(tds[2])
-                    # 29 欄（末 6 欄預留給 末400, 末200, 餘勢差, 排名, 賽果URL, 競賽事件）
                     runs.append([
                         run_uid, horse_id, brand_no, name_zh, current_season,
                         race_no, dt_str, tds[1], tds[3], parse_int(tds[4]),
@@ -945,11 +1142,6 @@ def fetch_horse_profile_runs_and_trials(
 
 
 def parse_single_localresult_page(session: requests.Session, date_slash: str, rc: str, r_no: int):
-    """
-    解析單一場次賽果頁：
-    https://racing.hkjc.com/zh-hk/local/information/localresults?racedate=2026/11/08&Racecourse=ST&RaceNo=10
-    回傳 (has_results, max_rno_found, {key: (exact_url, incident_text)})
-    """
     url = f"https://racing.hkjc.com/zh-hk/local/information/localresults?racedate={date_slash}&Racecourse={rc}&RaceNo={r_no}"
     mapping = {}
     max_rno = r_no
@@ -963,8 +1155,7 @@ def parse_single_localresult_page(session: requests.Session, date_slash: str, rc
         if rnos:
             max_rno = max(rnos)
 
-        # 1. 找出本場所有參賽馬（horse_id / 烙號 / 馬名）
-        participants = []  # list of (hid, brand, name)
+        participants = []
         for tbl in soup.find_all("table"):
             hdrs = [c.get_text(" ", strip=True) for c in tbl.find_all("tr")[0].find_all(["th", "td"])] if tbl.find_all("tr") else []
             if "名次" in hdrs and "馬名" in hdrs and ("騎師" in hdrs or "完成時間" in hdrs):
@@ -984,7 +1175,6 @@ def parse_single_localresult_page(session: requests.Session, date_slash: str, rc
         if not participants:
             return False, max_rno, mapping
 
-        # 2. 解析「競賽事件報告」表格（名次 | 馬號 | 馬名 | 競賽事件）
         incidents_by_brand = {}
         incidents_by_hid = {}
         narrative_text = ""
@@ -1014,7 +1204,6 @@ def parse_single_localresult_page(session: requests.Session, date_slash: str, rc
                     if m_b:
                         incidents_by_brand[m_b.group(1)] = inc_txt
 
-                # 同時擷取表格下方的文字補充（例如賽後獸醫檢查備註）
                 nxt = tbl.find_next_sibling()
                 steps = 0
                 while nxt and steps < 5:
@@ -1026,7 +1215,6 @@ def parse_single_localresult_page(session: requests.Session, date_slash: str, rc
                     steps += 1
                 break
 
-        # 3. 組合每匹參賽馬之 (exact_url, 競賽事件/備註)
         for hid, brand, name in participants:
             inc = incidents_by_hid.get(hid) or incidents_by_brand.get(brand) or ""
             if name and f"「{name}」" in narrative_text:
@@ -1043,10 +1231,6 @@ def parse_single_localresult_page(session: requests.Session, date_slash: str, rc
 
 
 def fetch_results_and_incidents_by_date(session: requests.Session, race_date_ymd: str, course_hint: str = "ST") -> dict:
-    """
-    針對單一賽日（如 2026-11-08）並發抓取所有場次之 localresults 賽果頁，
-    自動算出每匹馬該仗的精準 `賽果URL` 與 `競賽事件/備註`。
-    """
     if "-" not in race_date_ymd:
         return {}
     date_slash = race_date_ymd.replace("-", "/")
@@ -1238,16 +1422,11 @@ def weather_sort_key(row):
 
 
 def backfill_results_and_sectionals(ws_runs, page, session: requests.Session, max_dates: int, t0: float):
-    """
-    由最新賽日往回批量補齊：
-    1. 精準賽果URL（localresults?racedate=...&Racecourse=...&RaceNo=...）與 競賽事件/備註
-    2. 末400秒數、末200秒數、餘勢加速差、同場末400排名
-    """
     latest_runs_vals = ws_runs.get_all_values()
     if len(latest_runs_vals) < 2:
         return
 
-    target_len = len(SCHEMAS["歷季賽績庫"])  # 29 欄
+    target_len = len(SCHEMAS["歷季賽績庫"])
     dates_need_sec = set()
     dates_need_res = set()
     course_hint_by_date = {}
@@ -1315,13 +1494,18 @@ def backfill_results_and_sectionals(ws_runs, page, session: requests.Session, ma
     print(f"[{round(time.time() - t0, 1)}s] 補齊完成：賽果URL/競賽事件 {res_filled} 筆，末段秒數 {sec_filled} 筆。")
 
 
+# ==========================================
+# 5. 四大執行入口 (weather / odds / prerace / postrace)
+# ==========================================
+
 def run_weather(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=None):
+    """賽日每小時天氣與跑道監測＋即時 WIN/PLA/QIN/QPL 賠率快照"""
     now_hkt = datetime.now(HKT)
     today_str = now_hkt.strftime("%Y/%m/%d")
 
     if not FORCE_WEATHER:
         if race_date != today_str:
-            print(f"今日 ({today_str}) 非活躍賽日 ({race_date})，略過天氣監測。")
+            print(f"今日 ({today_str}) 非活躍賽日 ({race_date})，略過天氣與賠率監測。")
             return
         if r1_dt:
             mins_to_r1 = (r1_dt - now_hkt).total_seconds() / 60.0
@@ -1338,6 +1522,9 @@ def run_weather(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=
     upsert_sheet_rows(ws_weather, 0, [row], sort_fn=weather_sort_key, preserve_nonempty=False)
     print(f"天氣與跑道監測寫入成功：{row[0]} | {row[5]} | 硬度:{row[7]} | {row[10]}")
 
+    # 同步抓取當下各場 WIN / PLA / QIN / QPL 賠率走勢快照
+    capture_all_races_odds(ss, page, race_date, racecourse, max_race, r1_dt)
+
 
 def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse: str, max_race: int, r1_dt=None):
     t0 = time.time()
@@ -1348,7 +1535,6 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
     ws_weather = ss.worksheet("天氣與跑道監測")
     ws_ctime = ss.worksheet("跑道標準與紀錄時間")
 
-    # 1. 檢查並更新《跑道標準與紀錄時間》（若為空或超過 7 天未更新則抓取）
     ctime_vals = ws_ctime.get_all_values()
     need_ctime = FORCE_COURSE_TIME or len(ctime_vals) < 10
     if not need_ctime and len(ctime_vals) >= 2 and len(ctime_vals[1]) >= 13:
@@ -1508,14 +1694,16 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
     except Exception as e:
         print(f"順帶抓取基準天氣失敗: {e}")
 
+    # 若彩池已開售，順帶抓取基準賠率快照
+    try:
+        capture_all_races_odds(ss, page, race_date, racecourse, max_race, r1_dt)
+    except Exception as e:
+        print(f"順帶抓取基準賠率失敗: {e}")
+
     print(f"[{round(time.time() - t0, 1)}s] 賽前累積同步全數完成。")
 
 
 def run_postrace(ss, page, session: requests.Session, detected_date: str):
-    """
-    每日賽後自動入庫（支援日賽 19:45 與夜賽 23:45，任何星期幾皆可）：
-    自動比對今日與《當日排位與晨操》中已完賽之賽日，重抓出賽馬最新賽果並補齊賽果URL、競賽事件與末段時間。
-    """
     t0 = time.time()
     ws_card = ss.worksheet("當日排位與晨操")
     ws_horse = ss.worksheet("馬匹檔案")
@@ -1532,7 +1720,6 @@ def run_postrace(ss, page, session: requests.Session, detected_date: str):
             dt_s = str(r[1]).strip()
             horses_by_date.setdefault(dt_s, {})[r[7].strip()] = r[9].strip()
 
-    # 鎖定今日或昨日在排位庫中的完賽賽日（避免日賽結束後首頁已跳往下一日而漏抓今日賽果）
     target_dates = [d for d in sorted(horses_by_date.keys(), reverse=True) if d in (today_slash, yesterday_slash)]
     if not target_dates and detected_date in horses_by_date and detected_date <= today_slash:
         target_dates = [detected_date]
@@ -1588,7 +1775,10 @@ def main():
         r_date, r_course, max_race, r1_dt = detect_active_meeting(page)
         r1_str = r1_dt.strftime("%H:%M") if r1_dt else "未知"
         print(f"目標賽日: {r_date} | 馬場: {r_course} | 場數: {max_race} | 頭場: {r1_str} | 模式: {mode}")
-        if mode == "weather":
+        if mode == "odds":
+            if r_date:
+                capture_all_races_odds(ss, page, r_date, r_course, max_race, r1_dt)
+        elif mode == "weather":
             if r_date:
                 run_weather(ss, page, r_date, r_course, max_race, r1_dt)
         elif mode == "postrace":
