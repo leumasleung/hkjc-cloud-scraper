@@ -186,11 +186,15 @@ def simulate_race_400m(
     """
     基於 7 表歷史分段（末400/末200/餘勢加速差/沿途走位）、實質檔位、配備與風速，
     推算每駒由 400m 入直路至終點之縱向馬位、橫向疊數走線與兩段時速。
-    座標系統：x = 距終點米數（x=400 為 400m 柱，x=200 為 200m 柱，x=0 為終點線）。
+    座標系統：
+      - 跑向：右跑去左（x=400 為右側 400m 柱，x=200 為中段 200m 柱，x=0 為左側終點線）。
+      - 橫向：lane=1.0 為上方內欄，lane=6.5~7.0 為下方看台外欄（沙田 1000m 直路賽外欄為下方黃金通道）。
     """
     is_fast_pace = any(k in str(pace_tag) for k in ("偏快", "互燒", "快步速", "消耗"))
     is_slow_pace = any(k in str(pace_tag) for k in ("偏慢", "慢步速", "單頭", "踱步"))
     is_awt = "AWT" in course_code or "泥" in course_code
+    is_hv = "HV" in course_code
+    is_st_1000 = (not is_awt) and (not is_hv) and (dist == 1000)
     is_soft = any(k in str(going) for k in ("黏", "軟", "爛"))
 
     raw_runners = []
@@ -210,7 +214,7 @@ def simulate_race_400m(
         jockey_trial = str(rc.get("騎師親試", "")).strip()
         role_tag, _ = focus_map.get(hno, ("一般", ""))
 
-        # 1. 推算入直路 (400m) 前之自然排位傾向
+        # 1. 推算 400m 處之縱向排位傾向
         call_400_scores = []
         weights_seq = [0.50, 0.25, 0.15, 0.10]
         for idx, run in enumerate(h_runs[:4]):
@@ -224,7 +228,7 @@ def simulate_race_400m(
             w_sum = sum(w for _, w in call_400_scores)
             pace_rank_raw = sum(v * w for v, w in call_400_scores) / w_sum
         else:
-            pace_rank_raw = 3.5 + (draw - 1) * 0.45
+            pace_rank_raw = 3.5 + (draw - 1) * 0.42
             if h_trials:
                 t_detail = str(h_trials[0].get("試閘詳情(組別/騎師/途程/時間)", ""))
                 if any(k in t_detail for k in ("放頭", "領放", "前領")):
@@ -234,10 +238,15 @@ def simulate_race_400m(
             pace_rank_raw -= 1.5
         elif "B-" in gear:
             pace_rank_raw += 1.2
-        if draw <= 3:
-            pace_rank_raw -= 0.45
-        elif draw >= 10:
-            pace_rank_raw += 0.45
+
+        if is_st_1000:
+            if draw >= 10:
+                pace_rank_raw -= 0.55
+        else:
+            if draw <= 3:
+                pace_rank_raw -= 0.45
+            elif draw >= 10:
+                pace_rank_raw += 0.45
 
         # 2. 提取歷史末 400m / 末 200m 秒數
         split_candidates = []
@@ -289,10 +298,22 @@ def simulate_race_400m(
             pos_400m_lengths = round(sim_items[-1]["pos_400m_lengths"] + gap, 2)
 
         draw = item["draw"]
-        if pos_400m_lengths <= 1.2:
+        # 3. 橫向疊數走線（1.0 = 上方內欄，6.8 = 下方外欄）
+        if is_st_1000:
+            # 沙田 1000m 直路賽：看台外欄（下方 6.0-6.8 疊）為黃金跑道
+            if draw >= 10:
+                lane_400, lane_200, lane_finish = 6.5, 6.7, 6.8
+                tactic = f"{draw}檔緊貼下方外欄黃金通道"
+            elif draw >= 6:
+                lane_400, lane_200, lane_finish = 4.5, 5.4, 5.9
+                tactic = f"{draw}檔中檔靠向下外欄衝刺"
+            else:
+                lane_400, lane_200, lane_finish = 1.6, 2.8, 3.8
+                tactic = f"{draw}檔上方內欄較蝕 · 斜切尋遮擋"
+        elif pos_400m_lengths <= 1.2:
             if draw <= 6:
                 lane_400, lane_200, lane_finish = 1.0, 1.0, 1.1
-                tactic = "貼欄領放省位"
+                tactic = "貼上方內欄領放省位"
             else:
                 lane_400, lane_200, lane_finish = 1.8, 1.6, 1.8
                 tactic = "外檔切入二疊跟領"
@@ -325,8 +346,13 @@ def simulate_race_400m(
 
         dl1 = abs(lane_200 - lane_400)
         dl2 = abs(lane_finish - lane_200)
-        extra_m1 = (math.hypot(200.0, dl1 * 1.35) - 200.0) + max(0.0, lane_400 - 2.2) * 0.35
-        extra_m2 = (math.hypot(200.0, dl2 * 1.35) - 200.0) + max(0.0, lane_finish - 2.5) * 0.45
+        if is_st_1000:
+            # 1000m 外欄更快，上方內欄較慢
+            extra_m1 = (math.hypot(200.0, dl1 * 1.1) - 200.0) + max(0.0, 5.5 - lane_400) * 0.28
+            extra_m2 = (math.hypot(200.0, dl2 * 1.1) - 200.0) + max(0.0, 5.8 - lane_finish) * 0.32
+        else:
+            extra_m1 = (math.hypot(200.0, dl1 * 1.35) - 200.0) + max(0.0, lane_400 - 2.2) * 0.35
+            extra_m2 = (math.hypot(200.0, dl2 * 1.35) - 200.0) + max(0.0, lane_finish - 2.5) * 0.45
 
         wt_delta = (item["weight"] - 124) * 0.0055
         t_400_200 += wt_delta
@@ -334,12 +360,13 @@ def simulate_race_400m(
 
         if wind_kmh >= 30.0:
             wind_scale = min(1.5, (wind_kmh - 25.0) / 25.0)
-            if lane_400 >= 3.2:
-                t_400_200 += 0.07 * wind_scale
-            if lane_finish >= 3.8 or pos_400m_lengths <= 0.8:
-                t_200_0 += 0.09 * wind_scale
-            elif lane_400 <= 2.2 and 1.2 <= pos_400m_lengths <= 4.5:
-                t_200_0 -= 0.04 * wind_scale
+            if not is_st_1000:
+                if lane_400 >= 3.2:
+                    t_400_200 += 0.07 * wind_scale
+                if lane_finish >= 3.8 or pos_400m_lengths <= 0.8:
+                    t_200_0 += 0.09 * wind_scale
+                elif lane_400 <= 2.2 and 1.2 <= pos_400m_lengths <= 4.5:
+                    t_200_0 -= 0.04 * wind_scale
 
         if is_awt and lane_400 <= 1.6 and pos_400m_lengths >= 1.8:
             t_400_200 += 0.14
