@@ -4,7 +4,7 @@ on:
   schedule:
     # 1. 每日兩次賽前全庫與基準時間同步 (HKT 每日 14:00 & 21:00，不限星期幾、自動偵測新排位)
     - cron: '0 6,13 * * *'
-    # 2. 每日每小時天氣與跑道監測 (HKT 每日 09:00 - 23:00，腳本自動鎖定僅在賽日頭場前2小時至尾場抓取)
+    # 2. 每日每小時天氣、跑道與賠率監測 (HKT 每日 09:00 - 23:00，腳本自動鎖定僅在賽日頭場前2小時至尾場抓取)
     - cron: '0 1-15 * * *'
     # 3. 每日兩次賽後入庫與競賽事件/分段補齊 (HKT 每日 19:45 覆蓋日賽、23:45 覆蓋夜賽及最終報告)
     - cron: '45 11,15 * * *'
@@ -12,12 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       run_mode:
-        description: '執行模式 (prerace=全庫+基準時間+競賽事件 / weather=即時天氣跑道 / postrace=賽後入庫)'
+        description: '執行模式 (prerace=全庫同步 / odds=即時獨贏位置連贏位置Q / weather=天氣+賠率 / postrace=賽後入庫)'
         required: true
         default: 'prerace'
         type: choice
         options:
           - prerace
+          - odds
           - weather
           - postrace
       race_date:
