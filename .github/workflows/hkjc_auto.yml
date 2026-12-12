@@ -2,66 +2,70 @@ name: HKJC 賽馬資料庫雲端全自動抓取
 
 on:
   schedule:
-    # 排位與晨操公布後抓取（逢週二、週六 13:30 HKT = 05:30 UTC）
-    - cron: '30 5 * * 2,6'
-    # 開賽前更新臨場退出馬（逢週三 18:00 HKT；逢週日 11:30 HKT）
-    - cron: '0 10 * * 3'
-    - cron: '30 3 * * 0'
-    # 賽後抓取賽果與末段分段（逢週三 23:30 HKT；逢週日 18:30 HKT）
-    - cron: '30 15 * * 3'
-    - cron: '30 10 * * 0'
+    # 1. 每日兩次賽前全庫與基準時間同步 (HKT 每日 14:00 & 21:00，不限星期幾、自動偵測新排位)
+    - cron: '0 6,13 * * *'
+    # 2. 每日每小時天氣與跑道監測 (HKT 每日 09:00 - 23:00，腳本自動鎖定僅在賽日頭場前2小時至尾場抓取)
+    - cron: '0 1-15 * * *'
+    # 3. 每日兩次賽後入庫與競賽事件/分段補齊 (HKT 每日 19:45 覆蓋日賽、23:45 覆蓋夜賽及最終報告)
+    - cron: '45 11,15 * * *'
 
   workflow_dispatch:
     inputs:
-      mode:
-        description: '執行模式 (prerace=賽前排位晨操往績 / postrace=賽後賽果分段)'
+      run_mode:
+        description: '執行模式 (prerace=全庫+基準時間+競賽事件 / weather=即時天氣跑道 / postrace=賽後入庫)'
         required: true
         default: 'prerace'
         type: choice
         options:
           - prerace
+          - weather
           - postrace
       race_date:
-        description: '指定賽日 YYYY/MM/DD（留空則自動偵測馬會下一賽日）'
+        description: '指定賽日 (YYYY/MM/DD，留空則自動偵測最新賽日)'
         required: false
         default: ''
       racecourse:
-        description: '馬場 ST 或 HV（留空則自動偵測）'
+        description: '指定馬場 (ST 或 HV，留空則自動偵測)'
         required: false
         default: ''
+
+permissions:
+  contents: read
+  id-token: write
 
 jobs:
   scrape-hkjc:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: 'read'
-      id-token: 'write'
 
     steps:
-      - name: 檢出倉庫程式碼
+      - name: 檢出程式碼
         uses: actions/checkout@v4
-
-      - name: 透過 Workload Identity 驗證 Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
-          service_account: 'hkjc-bot@project-03f378b6-279e-41df-9f3.iam.gserviceaccount.com'
 
       - name: 設定 Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: 安裝依賴套件與 Chromium 無頭瀏覽器
+      - name: 安裝依賴與無頭瀏覽器
         run: |
           pip install -r requirements.txt
-          python -m playwright install chromium --with-deps
+          playwright install chromium
 
-      - name: 執行雲端自動抓取並寫入 Google Sheets
+      - name: Google Cloud 免金鑰驗證 (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: 執行雲端抓取並寫入 Google Sheets
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
-          RUN_MODE: ${{ github.event.inputs.mode || 'prerace' }}
-          RACE_DATE: ${{ github.event.inputs.race_date || '' }}
-          RACECOURSE: ${{ github.event.inputs.racecourse || '' }}
+          RACE_DATE: ${{ github.event.inputs.race_date }}
+          RACECOURSE: ${{ github.event.inputs.racecourse }}
+          FORCE_WEATHER: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          RUN_MODE: >-
+            ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.run_mode ||
+                (github.event.schedule == '0 1-15 * * *' && 'weather' ||
+                (github.event.schedule == '45 11,15 * * *' && 'postrace' || 'prerace')) }}
         run: python scraper.py
