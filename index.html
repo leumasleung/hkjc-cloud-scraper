@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HKJC 場地形勢幾何 × Gemini 決策儀表板</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-subtle: #64748b;
+      --accent: #0284c7;
+      --action-bg: #ecfdf5;
+      --action-border: #10b981;
+      --action-text: #065f46;
+      --micro-bg: #fffbeb;
+      --micro-border: #f59e0b;
+      --micro-text: #92400e;
+      --pass-bg: #fff1f2;
+      --pass-border: #f43f5e;
+      --pass-text: #9f1239;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --radius: 14px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #cbd5e1;
+      --text-subtle: #94a3b8;
+      --accent: #38bdf8;
+      --action-bg: rgba(16, 185, 129, 0.14);
+      --action-border: #10b981;
+      --action-text: #6ee7b7;
+      --micro-bg: rgba(245, 158, 11, 0.14);
+      --micro-border: #f59e0b;
+      --micro-text: #fcd34d;
+      --pass-bg: rgba(244, 63, 94, 0.14);
+      --pass-border: #f43f5e;
+      --pass-text: #fda4af;
+      --shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang HK", "Microsoft JhengHei", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container { max-width: 1280px; margin: 0 auto; padding: 16px; }
+
+    .topbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    .topbar-main {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .brand-title {
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .brand-sub { font-size: 0.85rem; color: var(--text-muted); margin-top: 2px; }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn-ghost {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-ghost:hover { border-color: var(--accent); }
+
+    .telemetry-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+    .tele-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 999px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .tele-pill.wind-warn {
+      background: var(--micro-bg);
+      border-color: var(--micro-border);
+      color: var(--micro-text);
+      font-weight: 700;
+    }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .filter-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .filter-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .filter-btn.active { background: var(--text); color: var(--surface); border-color: var(--text); }
+    .db-meta { font-size: 0.78rem; color: var(--text-subtle); }
+
+    .race-nav {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 1024px) { .race-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 640px) {
+      .race-nav {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        padding-bottom: 6px;
+        gap: 8px;
+      }
+      .race-tab { min-width: 165px; flex-shrink: 0; scroll-snap-align: start; }
+    }
+
+    .race-tab {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s;
+      box-shadow: var(--shadow);
+    }
+    .race-tab:hover { transform: translateY(-1px); border-color: var(--accent); }
+    .race-tab.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25); }
+    .race-tab-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .race-num { font-weight: 800; font-size: 0.95rem; }
+    .badge-mini { font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+    .badge-ACTION { background: var(--action-bg); color: var(--action-text); border: 1px solid var(--action-border); }
+    .badge-MICRO { background: var(--micro-bg); color: var(--micro-text); border: 1px solid var(--micro-border); }
+    .badge-PASS { background: var(--pass-bg); color: var(--pass-text); border: 1px solid var(--pass-border); }
+    .race-tab-meta { font-size: 0.78rem; color: var(--text-muted); margin-bottom: 4px; }
+    .race-tab-pick { font-size: 0.76rem; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .decision-hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left-width: 6px;
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    .decision-hero.st-ACTION { border-left-color: var(--action-border); }
+    .decision-hero.st-MICRO { border-left-color: var(--micro-border); }
+    .decision-hero.st-PASS { border-left-color: var(--pass-border); }
+
+    .hero-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+    .hero-title { font-size: 1.35rem; font-weight: 800; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .status-pill-lg { font-size: 0.88rem; font-weight: 800; padding: 4px 12px; border-radius: 999px; }
+    .context-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .chip { font-size: 0.8rem; padding: 4px 10px; border-radius: 6px; background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted); font-weight: 600; }
+
+    .ticket-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 820px) { .ticket-box { grid-template-columns: 1fr; } }
+    .ticket-label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; color: var(--text-subtle); margin-bottom: 4px; }
+    .ticket-mode { font-size: 0.92rem; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+    .ticket-combo { font-size: 1.12rem; font-weight: 800; color: var(--text); margin-bottom: 10px; line-height: 1.4; }
+    .copy-btn { background: var(--text); color: var(--surface); border: none; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+    .math-item { font-size: 0.86rem; color: var(--text-muted); margin-bottom: 8px; }
+    .math-item strong { color: var(--text); }
+
+    .analysis-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-bottom: 16px; }
+    @media (max-width: 900px) { .analysis-grid { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); }
+    .card-title { font-size: 1rem; font-weight: 800; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .reason-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+    .reason-list li { position: relative; padding-left: 16px; font-size: 0.9rem; color: var(--text-muted); }
+    .reason-list li::before { content: "•"; position: absolute; left: 0; color: var(--accent); font-weight: 900; }
+    .reason-list li strong { color: var(--text); }
+
+    .da-box { background: var(--pass-bg); border: 1px solid var(--pass-border); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+    .da-box.fav-box { background: var(--micro-bg); border-color: var(--micro-border); }
+    .da-q { font-size: 0.82rem; font-weight: 800; margin-bottom: 4px; color: var(--text); }
+    .da-a { font-size: 0.86rem; color: var(--text-muted); }
+
+    .matrix-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+    @media (max-width: 768px) { .matrix-grid { grid-template-columns: 1fr; } }
+    .odds-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .o-chip { font-size: 0.8rem; font-weight: 700; padding: 4px 9px; border-radius: 6px; background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted); }
+    .o-chip.value-hit { background: var(--action-bg); border-color: var(--action-border); color: var(--action-text); }
+
+    .table-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .search-input { background: var(--surface-alt); border: 1px solid var(--border); color: var(--text); padding: 6px 12px; border-radius: 8px; font-size: 0.84rem; min-width: 180px; }
+    .table-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 760px; }
+    th { background: var(--surface-alt); color: var(--text-muted); font-weight: 700; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    tr:last-child td { border-bottom: none; }
+    tr.row-focus { background: rgba(2, 132, 199, 0.04); }
+    .sticky-col { position: sticky; left: 0; background: var(--surface); z-index: 1; font-weight: 700; white-space: nowrap; }
+    .role-badge { display: inline-block; font-size: 0.74rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+    .role-core { background: var(--action-bg); color: var(--action-text); border: 1px solid var(--action-border); }
+    .role-warn { background: var(--pass-bg); color: var(--pass-text); border: 1px solid var(--pass-border); }
+    .role-watch { background: var(--micro-bg); color: var(--micro-text); border: 1px solid var(--micro-border); }
+    .role-normal { background: var(--surface-alt); color: var(--text-subtle); border: 1px solid var(--border); }
+    .odds-num { font-weight: 800; font-variant-numeric: tabular-nums; }
+    .odds-hot { color: #dc2626; }
+    .odds-mid { color: #059669; }
+    [data-theme="dark"] .odds-hot { color: #f87171; }
+    [data-theme="dark"] .odds-mid { color: #34d399; }
+    .loading-box { text-align: center; padding: 48px 20px; color: var(--text-muted); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="topbar-main">
+        <div>
+          <div class="brand-title">
+            <span>🏇 HKJC 場地形勢幾何 × 投注決策儀表板</span>
+            <span class="badge-mini badge-ACTION" style="font-size:0.75rem;">v6.1 雲端版</span>
+          </div>
+          <div class="brand-sub" id="venueSubtitle">正在讀取最新雲端分析數據...</div>
+        </div>
+        <div class="header-actions">
+          <span class="db-meta" id="updatedAt"></span>
+          <button class="btn-ghost" onclick="loadDashboardData()">🔄 重新載入</button>
+          <button class="btn-ghost" id="themeToggle">🌙 深色模式</button>
+        </div>
+      </div>
+      <div class="telemetry-strip" id="telemetryStrip"></div>
+    </header>
+
+    <div class="filter-row">
+      <div class="filter-pills" id="filterPills"></div>
+      <div class="db-meta" id="dbStats"></div>
+    </div>
+
+    <nav class="race-nav" id="raceNav"></nav>
+    <main id="raceMain">
+      <div class="loading-box">⏳ 正在從 dashboard_data.json 載入分析結果...</div>
+    </main>
+  </div>
+
+  <script>
+    let RACE_DATA = null;
+    let currentFilter = 'ALL';
+    let currentRaceNo = 1;
+    let onlyFocusRunners = false;
+    let searchQuery = '';
+
+    const themeBtn = document.getElementById('themeToggle');
+    themeBtn.addEventListener('click', () => {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      themeBtn.textContent = isDark ? '🌙 深色模式' : '☀️ 淺色模式';
+    });
+
+    async function loadDashboardData() {
+      try {
+        const res = await fetch(`./dashboard_data.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        RACE_DATA = await res.json();
+
+        const firstAction = RACE_DATA.races.find(r => r.status === 'ACTION');
+        if (firstAction && !RACE_DATA.races.some(r => r.race_no === currentRaceNo)) {
+          currentRaceNo = firstAction.race_no;
+        } else if (firstAction && currentRaceNo === 1) {
+          currentRaceNo = firstAction.race_no;
+        }
+
+        renderHeader();
+        renderFilters();
+        renderRaceNav();
+        renderMainRace();
+      } catch (err) {
+        document.getElementById('raceMain').innerHTML = `
+          <div class="card" style="border-left:6px solid var(--pass-border);">
+            <div class="card-title">⚠️ 尚未找到 dashboard_data.json</div>
+            <p style="color:var(--text-muted);font-size:0.9rem;">
+              請確認已在 GitHub Actions 執行過 <code>build_html</code> 模式，並將 <code>dashboard_data.json</code> 推送到與 <code>index.html</code> 相同的分支目錄（錯誤訊息：${err.message}）。
+            </p>
+          </div>
+        `;
+      }
+    }
+
+    function renderHeader() {
+      const m = RACE_DATA.meta;
+      document.getElementById('venueSubtitle').textContent = `${m.race_date} · ${m.venue_label}`;
+      document.getElementById('updatedAt').textContent = m.updated_at;
+      document.getElementById('dbStats').textContent = m.db_stats;
+
+      const isWindWarn = (m.wind_grade || '').includes('強風');
+      document.getElementById('telemetryStrip').innerHTML = `
+        <span class="tele-pill">🛣️ ${m.rail || '--'}</span>
+        <span class="tele-pill">🌱 草地掛牌：<strong>${m.going || '--'}</strong></span>
+        <span class="tele-pill ${isWindWarn ? 'wind-warn' : ''}">💨 ${m.wind || '--'}（${(m.wind_grade || '').split('(')[0]}）</span>
+        <span class="tele-pill">🌦️ ${m.weather_summary || '--'}</span>
+      `;
+    }
+
+    function renderFilters() {
+      const races = RACE_DATA.races;
+      const items = [
+        { key: 'ALL', label: `全部場次 (${races.length})` },
+        { key: 'ACTION', label: `🟢 建議出擊 (${races.filter(r => r.status === 'ACTION').length})` },
+        { key: 'MICRO', label: `🟡 太熱輕注 (${races.filter(r => r.status === 'MICRO').length})` },
+        { key: 'PASS', label: `🔴 PASS 觀望 (${races.filter(r => r.status === 'PASS').length})` }
+      ];
+      document.getElementById('filterPills').innerHTML = items.map(it => `
+        <button class="filter-btn ${currentFilter === it.key ? 'active' : ''}" onclick="setFilter('${it.key}')">
+          ${it.label}
+        </button>
+      `).join('');
+    }
+
+    function setFilter(f) {
+      currentFilter = f;
+      const visible = getFilteredRaces();
+      if (visible.length && !visible.some(r => r.race_no === currentRaceNo)) {
+        currentRaceNo = visible[0].race_no;
+      }
+      renderFilters();
+      renderRaceNav();
+      renderMainRace();
+    }
+
+    function getFilteredRaces() {
+      if (currentFilter === 'ALL') return RACE_DATA.races;
+      return RACE_DATA.races.filter(r => r.status === currentFilter);
+    }
+
+    function selectRace(rno) {
+      currentRaceNo = rno;
+      searchQuery = '';
+      renderRaceNav();
+      renderMainRace();
+    }
+
+    function renderRaceNav() {
+      const races = getFilteredRaces();
+      document.getElementById('raceNav').innerHTML = races.map(r => {
+        const shortStatus = r.status === 'ACTION' ? '🟢 出擊' : (r.status === 'MICRO' ? '🟡 微注' : '🔴 PASS');
+        const shortPick = r.status === 'PASS' ? r.top3_win : r.bet_combo.replace(/^膽：/, '');
+        return `
+          <button class="race-tab ${r.race_no === currentRaceNo ? 'active' : ''}" onclick="selectRace(${r.race_no})">
+            <div class="race-tab-top">
+              <span class="race-num">第 ${r.race_no} 場</span>
+              <span class="badge-mini badge-${r.status}">${shortStatus}</span>
+            </div>
+            <div class="race-tab-meta">${r.distance}m · ${r.race_class} · ${r.runners_count}匹</div>
+            <div class="race-tab-pick">${shortPick}</div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function copyTicket(text, btnId) {
+      navigator.clipboard.writeText(text).then(() => {
+        const btn = document.getElementById(btnId);
+        if (btn) {
+          const orig = btn.textContent;
+          btn.textContent = '✅ 已複製注項';
+          setTimeout(() => btn.textContent = orig, 1600);
+        }
+      });
+    }
+
+    function toggleFocusOnly() {
+      onlyFocusRunners = !onlyFocusRunners;
+      renderMainRace();
+    }
+
+    function updateSearch(val) {
+      searchQuery = val.trim().toLowerCase();
+      renderRunnerTableBody();
+    }
+
+    function getRoleClass(tag) {
+      if (tag.includes('核心') || tag.includes('受惠') || tag.includes('配腳') || tag.includes('指標')) return 'role-core';
+      if (tag.includes('硬傷') || tag.includes('重創') || tag.includes('警示') || tag.includes('偏熱') || tag.includes('隱憂')) return 'role-warn';
+      if (tag !== '一般') return 'role-watch';
+      return 'role-normal';
+    }
+
+    function renderRunnerRowsHtml(race) {
+      let list = race.runners;
+      if (onlyFocusRunners) list = list.filter(h => h.role_tag !== '一般');
+      if (searchQuery) {
+        list = list.filter(h =>
+          String(h.no) === searchQuery ||
+          h.name.toLowerCase().includes(searchQuery) ||
+          h.jockey.toLowerCase().includes(searchQuery) ||
+          h.brand.toLowerCase().includes(searchQuery)
+        );
+      }
+
+      return list.map(h => {
+        const isFocus = h.role_tag !== '一般';
+        const winCls = h.win && h.win <= 4.0 ? 'odds-hot' : (h.win && h.win <= 15.0 ? 'odds-mid' : '');
+        const winTxt = h.win ? `${h.win.toFixed(1)}` : '-';
+        const plaTxt = h.pla ? `${h.pla.toFixed(1)}` : '-';
+        const trialBadge = h.jockey_trial === '是' ? ' · <strong>親試</strong>' : '';
+        const vetHtml = h.vet_note ? `<div style="color:#be123c;font-size:0.78rem;margin-top:3px;">⚕️ ${h.vet_note}</div>` : '';
+        const noteHtml = h.role_note ? `<div style="font-size:0.8rem;color:var(--text);margin-top:4px;font-weight:500;">${h.role_note}</div>` : '';
+
+        return `
+          <tr class="${isFocus ? 'row-focus' : ''}">
+            <td class="sticky-col">
+              <div>${h.no}. ${h.name} <span style="font-weight:400;color:var(--text-subtle);font-size:0.76rem;">(${h.brand})</span></div>
+              <div style="font-weight:400;font-size:0.75rem;color:var(--text-subtle);">${h.import_type} ${h.rating ? '· ' + h.rating + '分' : ''}</div>
+            </td>
+            <td style="white-space:nowrap;">
+              <div><strong>${h.draw}檔</strong> · ${h.weight}磅</div>
+              <div style="color:var(--text-muted);font-size:0.8rem;">${h.jockey} / ${h.trainer}</div>
+              <div style="color:var(--text-subtle);font-size:0.76rem;">配備:${h.gear}${trialBadge}</div>
+            </td>
+            <td style="white-space:nowrap;">
+              <div class="odds-num ${winCls}">W: ${winTxt}</div>
+              <div class="odds-num" style="color:var(--text-muted);font-size:0.8rem;">P: ${plaTxt}</div>
+            </td>
+            <td>
+              <span class="role-badge ${getRoleClass(h.role_tag)}">${h.role_tag}</span>
+              ${noteHtml}
+            </td>
+            <td style="color:var(--text-muted);font-size:0.82rem;max-width:360px;">
+              <div>${h.form}</div>
+              ${vetHtml}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderRunnerTableBody() {
+      const race = RACE_DATA.races.find(r => r.race_no === currentRaceNo);
+      const tbody = document.getElementById('runnerTbody');
+      if (tbody && race) tbody.innerHTML = renderRunnerRowsHtml(race);
+    }
+
+    function renderMainRace() {
+      const race = RACE_DATA.races.find(r => r.race_no === currentRaceNo) || RACE_DATA.races[0];
+      const copyText = `第${race.race_no}場 (${race.distance}m ${race.race_class}) | ${race.bet_mode}：${race.bet_combo}`;
+
+      const qinHtml = (race.qin_top || []).map(item => {
+        const val = parseFloat(item.split(':')[1]);
+        return `<span class="o-chip ${val >= 12.0 ? 'value-hit' : ''}">${item}倍</span>`;
+      }).join('');
+
+      const qplHtml = (race.qpl_top || []).map(item => {
+        const val = parseFloat(item.split(':')[1]);
+        return `<span class="o-chip ${val >= 8.0 ? 'value-hit' : ''}">${item}倍</span>`;
+      }).join('');
+
+      document.getElementById('raceMain').innerHTML = `
+        <section class="decision-hero st-${race.status}">
+          <div class="hero-header">
+            <div>
+              <div class="hero-title">
+                <span>第 ${race.race_no} 場 · ${race.course} ${race.distance}米 (${race.race_class})</span>
+                <span class="status-pill-lg badge-${race.status}">${race.status_label}</span>
+              </div>
+              <div class="context-chips">
+                <span class="chip">📐 ${race.geometry_tag}</span>
+                <span class="chip">⏱️ ${race.pace_tag}</span>
+                <span class="chip">🎯 ${race.script_tag}</span>
+                <span class="chip">📊 前3熱門：${race.top3_win}</span>
+              </div>
+            </div>
+            <a href="${race.odds_url}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;">馬會即時彩池 ↗</a>
+          </div>
+
+          <div class="ticket-box">
+            <div>
+              <div class="ticket-label">建議投注陣式與組合</div>
+              <div class="ticket-mode">${race.bet_mode}</div>
+              <div class="ticket-combo">${race.bet_combo}</div>
+              <button class="copy-btn" id="copyTicketBtn" onclick="copyTicket('${copyText.replace(/'/g, "\\'")}', 'copyTicketBtn')">📋 複製投注指令</button>
+            </div>
+            <div>
+              <div class="ticket-label">彩池數學與實賠底線檢核</div>
+              <div class="math-item"><strong>Q 實賠檢核：</strong>${race.pool_math}</div>
+              <div class="math-item"><strong>🛡️ 動態 PQ 開關：</strong>${race.pq_switch}</div>
+              <div class="math-item"><strong>🔥 資金異動：</strong>${race.steam_alert}</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="analysis-grid">
+          <div class="card">
+            <div class="card-title"><span>🧠 核心推演理據（幾何 × 步速 × 基本面）</span></div>
+            <ul class="reason-list">
+              ${(race.reasons || []).map(r => `<li>${r}</li>`).join('')}
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>😈 魔鬼代言人自檢（Devil's Advocate 風控）</span></div>
+            <div class="da-box fav-box">
+              <div class="da-q">① 為何今日大熱／主流馬其實仍然穩陣？</div>
+              <div class="da-a">${race.da_fav_solid}</div>
+            </div>
+            <div class="da-box">
+              <div class="da-q">② 核心出擊組合最真實的翻車劇本？</div>
+              <div class="da-a">${race.da_upset_risk}</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" style="margin-bottom:16px;">
+          <div class="card-title">
+            <span>💰 彩池熱門前 10 組合與打和底線亮燈（綠底 = 達 12倍 Q / 8倍 PQ 以上門檻）</span>
+          </div>
+          <div class="matrix-grid">
+            <div>
+              <div class="ticket-label">連贏 (QIN) 熱門前 10</div>
+              <div class="odds-chips">${qinHtml || '<span class="db-meta">尚未開盤</span>'}</div>
+            </div>
+            <div>
+              <div class="ticket-label">位置Q (QPL) 熱門前 10</div>
+              <div class="odds-chips">${qplHtml || '<span class="db-meta">尚未開盤</span>'}</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>🐎 出賽馬匹幾何空間與往績對照表</span>
+            <div class="table-controls">
+              <input type="text" class="search-input" placeholder="搜尋馬號 / 馬名 / 騎師..." value="${searchQuery}" oninput="updateSearch(this.value)" />
+              <button class="btn-ghost" onclick="toggleFocusOnly()">
+                ${onlyFocusRunners ? '顯示全部馬匹' : '🎯 僅看焦點馬'}
+              </button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="sticky-col">馬號・馬名</th>
+                  <th>實質檔/磅/騎/配備</th>
+                  <th>獨贏 / 位置</th>
+                  <th>定位與空間簡評</th>
+                  <th>關鍵往績(掛牌/步速/*場次)與基本面</th>
+                </tr>
+              </thead>
+              <tbody id="runnerTbody">
+                ${renderRunnerRowsHtml(race)}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      `;
+    }
+
+    loadDashboardData();
+  </script>
+</body>
+</html>
