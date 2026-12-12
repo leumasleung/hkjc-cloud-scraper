@@ -16,6 +16,19 @@ AI_HEADERS = [
 ]
 
 
+def safe_int(val, default=""):
+    s = str(val or "").strip()
+    return int(s) if s.isdigit() else default
+
+
+def safe_float(val, default=None):
+    s = str(val or "").strip()
+    try:
+        return float(s) if s else default
+    except ValueError:
+        return default
+
+
 def connect_sheets():
     scopes = [
         "https://www.googleapis.com/auth/spreadsheets",
@@ -116,7 +129,7 @@ def main():
         print("《當日排位與晨操》尚無資料，跳過產出 dashboard_data.json。")
         return
 
-    target_date = card_rows[0]["賽日"].strip()
+    target_date = card_rows[0].get("賽日", "").strip()
     today_cards = [r for r in card_rows if r.get("賽日", "").strip() == target_date]
 
     horse_rows = {r["horse_id"]: r for r in sheet_to_records(ss, "馬匹檔案") if r.get("horse_id")}
@@ -142,7 +155,7 @@ def main():
     for o in odds_rows:
         try:
             rno = int(o["場次"])
-            if rno not in latest_odds_by_race:
+            if rno not in latest_odds_by_race or o.get("擷取時間(HKT)", "") > latest_odds_by_race[rno].get("擷取時間(HKT)", ""):
                 latest_odds_by_race[rno] = o
         except (ValueError, KeyError):
             continue
@@ -161,26 +174,28 @@ def main():
     course_code = today_cards[0].get("馬場欄位", "ST").split()[0]
     venue_cn = "跑馬地" if "HV" in course_code else "沙田"
 
-    race_nos = sorted({int(r["場次"]) for r in today_cards if str(r.get("場次", "")).isdigit()})
+    race_nos = sorted({int(r["場次"]) for r in today_cards if str(r.get("場次", "")).strip().isdigit()})
     races_output = []
     latest_ai_time = ""
 
     for rno in race_nos:
         r_cards = sorted(
-            [r for r in today_cards if int(r["場次"]) == rno],
-            key=lambda x: int(x["馬號"])
+            [r for r in today_cards if safe_int(r.get("場次")) == rno],
+            key=lambda x: safe_int(x.get("馬號"), 99)
         )
-        dist = int(r_cards[0]["途程"])
-        r_class = r_cards[0]["班次"]
-        course_label = r_cards[0]["馬場欄位"]
+        if not r_cards:
+            continue
+        dist = safe_int(r_cards[0].get("途程"), 0)
+        r_class = r_cards[0].get("班次", "")
+        course_label = r_cards[0].get("馬場欄位", "")
         o_row = latest_odds_by_race.get(rno, {})
         a_row = ai_by_race.get(rno, {})
 
         if a_row.get("更新時間(HKT)", "") > latest_ai_time:
             latest_ai_time = a_row.get("更新時間(HKT)", "")
 
-        win_map = dict(x.split(":") for x in str(o_row.get("獨贏賠率(WIN)", "")).split(" | ") if ":" in x)
-        pla_map = dict(x.split(":") for x in str(o_row.get("位置賠率(PLA)", "")).split(" | ") if ":" in x)
+        win_map = dict(x.split(":", 1) for x in str(o_row.get("獨贏賠率(WIN)", "")).split(" | ") if ":" in x)
+        pla_map = dict(x.split(":", 1) for x in str(o_row.get("位置賠率(PLA)", "")).split(" | ") if ":" in x)
         qin_top = [x for x in str(o_row.get("連贏熱門前15(QIN)", "")).split(" | ") if ":" in x][:10]
         qpl_top = [x for x in str(o_row.get("位置Q熱門前15(QPL)", "")).split(" | ") if ":" in x][:10]
 
@@ -198,29 +213,29 @@ def main():
 
         runners_ui = []
         for rc in r_cards:
-            hno = str(rc["馬號"])
-            hid = rc["horse_id"]
+            hno = str(rc.get("馬號", "")).strip()
+            hid = rc.get("horse_id", "")
             hprof = horse_rows.get(hid, {})
             imp = hprof.get("進口類別(PP/PPG)", "")
             role_tag, role_note = focus_map.get(hno, ("一般", ""))
 
             runners_ui.append({
-                "no": int(hno),
-                "brand": rc["烙號"],
-                "name": rc["馬名"],
+                "no": safe_int(hno, 0),
+                "brand": rc.get("烙號", ""),
+                "name": rc.get("馬名", ""),
                 "import_type": imp,
-                "rating": int(hprof["現時評分"]) if str(hprof.get("現時評分", "")).isdigit() else "",
-                "draw": int(str(rc.get("實質檔位", "")).strip()) if str(rc.get("實質檔位", "")).strip().isdigit() else "",
-                "weight": int(rc["負磅"]) if str(rc["負磅", "")).isdigit() else "",
-                "jockey": rc["騎師"],
+                "rating": safe_int(hprof.get("現時評分"), ""),
+                "draw": safe_int(rc.get("實質檔位"), ""),
+                "weight": safe_int(rc.get("負磅"), ""),
+                "jockey": rc.get("騎師", ""),
                 "trainer": hprof.get("練馬師", ""),
-                "gear": rc["配備"] or "-",
-                "jockey_trial": rc["騎師親試"],
-                "fast_work": int(rc["晨操14日快操"]) if str(rc["晨操14日快操", "")).isdigit() else 0,
-                "vet_note": rc["獸醫摘要"],
-                "win": float(win_map[hno]) if hno in win_map else None,
-                "pla": float(pla_map[hno]) if hno in pla_map else None,
-                "form": format_runner_form(runs_by_hid.get(hid, []), trials_by_hid.get(hid, []), imp, rc["同場同程戰績"]),
+                "gear": rc.get("配備", "") or "-",
+                "jockey_trial": rc.get("騎師親試", ""),
+                "fast_work": safe_int(rc.get("晨操14日快操"), 0),
+                "vet_note": rc.get("獸醫摘要", ""),
+                "win": safe_float(win_map.get(hno)),
+                "pla": safe_float(pla_map.get(hno)),
+                "form": format_runner_form(runs_by_hid.get(hid, []), trials_by_hid.get(hid, []), imp, rc.get("同場同程戰績", "")),
                 "role_tag": role_tag,
                 "role_note": role_note
             })
