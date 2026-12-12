@@ -2,12 +2,13 @@ name: HKJC 賽馬資料庫雲端全自動抓取
 
 on:
   schedule:
-    # 1. 每日兩次賽前全庫與基準時間同步 (HKT 每日 14:00 & 21:00，不限星期幾、自動偵測新排位)
-    - cron: '0 6,13 * * *'
-    # 2. 每日每小時天氣、跑道與賠率監測 (HKT 每日 09:00 - 23:00，腳本自動鎖定僅在賽日頭場前2小時至尾場抓取)
-    - cron: '0 1-15 * * *'
-    # 3. 每日兩次賽後入庫與競賽事件/分段補齊 (HKT 每日 19:45 覆蓋日賽、23:45 覆蓋夜賽及最終報告)
-    - cron: '45 11,15 * * *'
+    # 1. 每日三次賽前同步 (HKT 08:15 抓清晨退出馬與實質檔位 / 14:15 抓12點新排位與開盤 / 21:15 晚間補齊)
+    - cron: '15 0,6,13 * * *'
+    # 2. 每日每小時天氣、跑道與賠率監測 (HKT 09:20 - 23:20 錯峰執行，僅在賽日頭場前2.5小時至尾場抓取)
+    - cron: '20 1-15 * * *'
+    # 3. 每日兩次賽後入庫 (HKT 19:45 覆蓋日賽 / 00:20 覆蓋夜賽及最終競賽事件報告)
+    - cron: '45 11 * * *'
+    - cron: '20 16 * * *'
 
   workflow_dispatch:
     inputs:
@@ -67,6 +68,6 @@ jobs:
           FORCE_WEATHER: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
           RUN_MODE: >-
             ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.run_mode ||
-                (github.event.schedule == '0 1-15 * * *' && 'weather' ||
-                (github.event.schedule == '45 11,15 * * *' && 'postrace' || 'prerace')) }}
+                (github.event.schedule == '20 1-15 * * *' && 'weather' ||
+                ((github.event.schedule == '45 11 * * *' || github.event.schedule == '20 16 * * *') && 'postrace' || 'prerace')) }}
         run: python scraper.py
