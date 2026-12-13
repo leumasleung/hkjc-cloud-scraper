@@ -260,13 +260,14 @@
       gap: 8px;
     }
     .bet-type-pill {
-      font-size: 0.75rem;
+      font-size: 0.76rem;
       font-weight: 800;
-      padding: 3px 8px;
+      padding: 4px 9px;
       border-radius: 6px;
       background: var(--text);
       color: var(--surface);
       letter-spacing: 0.02em;
+      white-space: nowrap;
     }
     .bet-horse-pill {
       display: inline-flex;
@@ -275,7 +276,7 @@
       background: var(--surface-alt);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 4px 9px 4px 5px;
+      padding: 4px 10px 4px 5px;
       font-weight: 800;
       font-size: 0.96rem;
       color: var(--text);
@@ -294,12 +295,12 @@
     .bet-sep {
       font-weight: 900;
       color: var(--text-subtle);
-      font-size: 0.9rem;
+      font-size: 0.88rem;
     }
     .bet-odds-pill {
       font-size: 0.86rem;
       font-weight: 800;
-      padding: 4px 10px;
+      padding: 4px 11px;
       border-radius: 999px;
       background: var(--action-bg);
       color: var(--action-text);
@@ -310,7 +311,11 @@
       font-size: 0.8rem;
       color: var(--text-muted);
       line-height: 1.45;
-      margin-top: 4px;
+      margin-top: 2px;
+      padding: 6px 10px;
+      background: var(--surface);
+      border-radius: 8px;
+      border: 1px dashed var(--border);
     }
     .copy-btn { background: var(--text); color: var(--surface); border: none; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
     .math-item { font-size: 0.86rem; color: var(--text-muted); margin-bottom: 8px; }
@@ -517,7 +522,7 @@
     let currentFilter = 'ALL';
     let currentRaceNo = 1;
     let onlyFocusRunners = false;
-    let runnerSortBy = 'no'; // 'no' (預設按馬號) 或 'prob' (按 AI 勝出機率排名)
+    let runnerSortBy = 'no';
     let searchQuery = '';
 
     // 1–14 號專屬高對比馬號色盤（僅套用於馬號，馬 Emoji 保持原色）
@@ -711,8 +716,27 @@
     }
 
     // =========================================================
-    // 視覺化建議投注組合解析器（清晰呈現每注馬號、馬名、彩池類型與實賠）
+    // 精準馬號提取器：先剝除括號內賠率（如 5.8倍、10.0倍），絕不誤抓賠率小數點後的數字
     // =========================================================
+    function extractCleanHorseNumbers(text, nameByNo) {
+      // 1. 移除括號內所有註解（例如（5.8倍）、(4-9 PQ 實賠 10.0 倍)）
+      let cleaned = String(text || '').replace(/[（(][^）)]*[）)]/g, ' ');
+      // 2. 移除任何獨立賠率或比較數字（例如 >=18.0 倍、6.7 倍）
+      cleaned = cleaned.replace(/[><=]?\s*\d+(?:\.\d+)?\s*倍/g, ' ');
+
+      const nums = [];
+      // 3. 僅匹配緊接「號」或「中文字馬名」的 1–14 整數，且前方不能是數字、小數點或連字號
+      const re = /(^|[^0-9.\-])(\d{1,2})\s*(?:號|[\u4e00-\u9fff]{2,5})/g;
+      let m;
+      while ((m = re.exec(cleaned)) !== null) {
+        const n = parseInt(m[2], 10);
+        if (nameByNo[n] && !nums.includes(n)) {
+          nums.push(n);
+        }
+      }
+      return nums;
+    }
+
     function renderHorsePillHtml(no, nameByNo) {
       const hCol = getHorseColor(no);
       const name = nameByNo[no] || '';
@@ -730,16 +754,10 @@
       const nameByNo = {};
       (race.runners || []).forEach(r => { nameByNo[r.no] = r.name; });
 
-      // 1. PASS 觀望局：提取觀察馬
+      // 1. PASS 觀望局：只提取分號前的觀察馬
       if (race.status === 'PASS') {
         const obsPart = raw.split(/[；;]/)[0];
-        const nums = [];
-        const re = /(\d{1,2})\s*([^\d（(\s\/、,，：:]+)/g;
-        let m;
-        while ((m = re.exec(obsPart)) !== null) {
-          const n = parseInt(m[1], 10);
-          if (nameByNo[n] && !nums.includes(n)) nums.push(n);
-        }
+        const nums = extractCleanHorseNumbers(obsPart, nameByNo);
         const pills = nums.map(n => renderHorsePillHtml(n, nameByNo)).join('');
         return `
           <div class="ticket-legs">
@@ -755,52 +773,65 @@
         `;
       }
 
-      // 2. 偵測「3馬複式互串」
+      // 2. 偵測「3馬複式互串」：逐一列出第 1 注、第 2 注、第 3 注及各自實賠
       if (/互串/.test(raw) || /互串/.test(mode)) {
-        const nums = [];
-        const re = /(\d{1,2})\s*([^\d（(\s\-－—、,，：:]+)/g;
-        let m;
-        while ((m = re.exec(raw)) !== null) {
-          const n = parseInt(m[1], 10);
-          if (nameByNo[n] && !nums.includes(n)) nums.push(n);
+        const nums = extractCleanHorseNumbers(raw, nameByNo);
+        const legOddsMap = {};
+        const subRe = /(\d{1,2})\s*[-－]\s*(\d{1,2})\s*(?:Q|PQ|WIN)?\s*(\d+(?:\.\d+)?)\s*倍/gi;
+        let sm;
+        while ((sm = subRe.exec(raw)) !== null) {
+          const a = parseInt(sm[1], 10);
+          const b = parseInt(sm[2], 10);
+          legOddsMap[`${Math.min(a, b)}-${Math.max(a, b)}`] = sm[3];
         }
+
         if (nums.length >= 2) {
-          const pills = nums.map(n => renderHorsePillHtml(n, nameByNo)).join('<span class="bet-sep">×</span>');
-          return `
-            <div class="ticket-legs">
+          const pairs = [];
+          for (let i = 0; i < nums.length; i++) {
+            for (let j = i + 1; j < nums.length; j++) {
+              pairs.push([nums[i], nums[j]]);
+            }
+          }
+          const legCards = pairs.map(([a, b], idx) => {
+            const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
+            const oddsVal = legOddsMap[key];
+            return `
               <div class="bet-leg-card" style="border-color:var(--action-border);">
                 <div class="bet-leg-left">
-                  <span class="bet-type-pill" style="background:#059669;color:#fff;">連贏 Q 複式互串</span>
-                  ${pills}
+                  <span class="bet-type-pill" style="background:#059669;color:#fff;">第 ${idx + 1} 注 · 連贏 Q</span>
+                  ${renderHorsePillHtml(a, nameByNo)}
+                  <span class="bet-sep">配</span>
+                  ${renderHorsePillHtml(b, nameByNo)}
                 </div>
-                <span class="bet-odds-pill">共 ${nums.length === 3 ? 3 : (nums.length * (nums.length - 1)) / 2} 注</span>
+                ${oddsVal ? `<span class="bet-odds-pill">實賠 ${oddsVal} 倍</span>` : ''}
               </div>
-            </div>
-            <div class="bet-raw-note">${raw}</div>
+            `;
+          }).join('');
+
+          return `
+            <div class="ticket-legs">${legCards}</div>
+            <div class="bet-raw-note">複式互串總覽：${raw}</div>
           `;
         }
       }
 
-      // 3. 多注拆解（以「＋」或「+」分段，例如 2 注 PQ、1 注 Q 或 1–2 注 WIN）
+      // 3. 單注或多注獨立組合（以「＋」或「+」分段，例如 2 注 PQ、1 注 Q 或 1–2 注 WIN）
       const defaultType = /PQ|位置\s*Q/i.test(raw + mode)
         ? '位置 Q (PQ)'
         : (/WIN|獨贏/i.test(raw + mode) ? '獨贏 WIN' : '連贏 Q');
 
-      const cleaned = raw.replace(/^[^：:]+[：:]\s*/, '');
-      const segments = cleaned.split(/\s*[＋+]\s*/).filter(s => s.trim());
+      const cleanedPrefix = raw.replace(/^[^：:]+[：:]\s*/, '');
+      const segments = cleanedPrefix.split(/\s*[＋+]\s*/).filter(s => s.trim());
+
       const legCards = segments.map((seg, idx) => {
-        const nums = [];
-        const re = /(\d{1,2})\s*([^\d（(\s配拖\-－—、,，：:]+)/g;
-        let m;
-        while ((m = re.exec(seg)) !== null) {
-          const n = parseInt(m[1], 10);
-          if (nameByNo[n] && !nums.includes(n)) nums.push(n);
-        }
-        // 若正則未匹配到馬名，嘗試從 "4-9 PQ" 提取馬號
+        const nums = extractCleanHorseNumbers(seg, nameByNo);
         if (!nums.length) {
           const pairM = seg.match(/(\d{1,2})\s*[-－]\s*(\d{1,2})/);
           if (pairM) {
-            nums.push(parseInt(pairM[1], 10), parseInt(pairM[2], 10));
+            const a = parseInt(pairM[1], 10);
+            const b = parseInt(pairM[2], 10);
+            if (nameByNo[a]) nums.push(a);
+            if (nameByNo[b] && b !== a) nums.push(b);
           }
         }
         const oddsMatch = seg.match(/實賠\s*(\d+(?:\.\d+)?)\s*倍/) || seg.match(/(\d+(?:\.\d+)?)\s*倍[）)]?\s*$/);
@@ -812,7 +843,7 @@
         return `
           <div class="bet-leg-card">
             <div class="bet-leg-left">
-              <span class="bet-type-pill">${legType} #${idx + 1}</span>
+              <span class="bet-type-pill">第 ${idx + 1} 注 · ${legType}</span>
               ${pills}
             </div>
             ${oddsStr ? `<span class="bet-odds-pill">${oddsStr}</span>` : ''}
@@ -836,7 +867,6 @@
         return race.runners.map(r => ({ runner: r, sim: r.sim_400m }));
       }
 
-      // 備援：依獨贏賠率與 AI 定位計算一致的勝率排名與 400m 模擬
       const isST1000 = isShaTin1000m(race);
       const std400 = race.distance <= 1200 ? 22.75 : (race.distance <= 1600 ? 23.05 : 23.45);
       const scored = race.runners.map(r => {
@@ -1042,9 +1072,12 @@
     }
 
     function isBetTargetHorse(race, hno) {
-      const combo = String(race.bet_combo || '');
-      const regex = new RegExp(`(^|[^0-9])${hno}([^0-9]|$)`);
-      return regex.test(combo);
+      const nameByNo = {};
+      (race.runners || []).forEach(r => { nameByNo[r.no] = r.name; });
+      const targetNums = extractCleanHorseNumbers(race.bet_combo, nameByNo);
+      if (targetNums.includes(Number(hno))) return true;
+      const pairRe = new RegExp(`(^|[^0-9.])${hno}\\s*[-－]\\s*\\d{1,2}|\\d{1,2}\\s*[-－]\\s*${hno}([^0-9.]|$)`);
+      return pairRe.test(String(race.bet_combo || ''));
     }
 
     function drawSimFrame() {
@@ -1075,7 +1108,6 @@
       const trackBottom = H - bottomRailH;
       const trackH = trackBottom - trackTop;
 
-      // 1. 跑道背景
       if (isAwt) {
         ctx.fillStyle = '#5c4632';
         ctx.fillRect(0, 0, W, H);
@@ -1091,19 +1123,16 @@
       ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
       ctx.fillRect(0, 0, W, headerH);
 
-      // 水平座標（右跑去左）：保留右側延伸緩衝區，讓拉開前後距離後的後追馬清晰可見
       const xMin = -35;
       const xMax = 455;
       const mapX = (remM) => ((remM - xMin) / (xMax - xMin)) * W;
 
-      // 垂直座標（內欄在上方）
       const mapY = (lane) => {
         const clamped = Math.max(0.85, Math.min(7.2, lane));
         const ratio = (clamped - 0.85) / (7.2 - 0.85);
         return trackTop + 18 + ratio * (trackH - 36);
       };
 
-      // 2. 上方內欄帶
       if (isST1000) {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
         ctx.fillRect(0, headerH, W, topRailH);
@@ -1127,7 +1156,6 @@
         ctx.fillText(topRailLabel, 14, headerH + 17);
       }
 
-      // 3. 下方外欄帶
       if (isST1000) {
         ctx.fillStyle = 'rgba(16, 185, 129, 0.30)';
         ctx.fillRect(0, trackBottom, W, bottomRailH);
@@ -1148,7 +1176,6 @@
         ctx.fillText('⬇️ 看台外欄（大外疊追趕區 · 5–7疊）', 14, trackBottom + 17);
       }
 
-      // 4. 疊數線
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
@@ -1161,7 +1188,6 @@
       }
       ctx.setLineDash([]);
 
-      // 5. 距離柱與左側終點線
       const poles = [
         { m: 400, label: '◀ 400m 入直路', color: 'rgba(255,255,255,0.48)', dash: [3, 3], align: 'right' },
         { m: 300, label: '300m', color: 'rgba(255,255,255,0.24)', dash: [3, 5], align: 'center' },
@@ -1206,7 +1232,6 @@
       ctx.fillStyle = '#fcd34d';
       ctx.fillText(windTxt, W - boxW - 2, trackTop + 23);
 
-      // 6. 計算每匹馬在 simTime 的座標，並拉開前後視覺馬位間距 (2.25x 相對領放馬放大，減少擠迫)
       const pairs = ensureRaceSimData(race);
       const rawStates = pairs.map(({ runner, sim }) => ({
         runner,
@@ -1215,7 +1240,7 @@
       }));
 
       const leaderX = Math.min(...rawStates.map(s => s.st.x));
-      const VISUAL_SPREAD_X = 2.25; // 拉遠馬匹前後視覺距離
+      const VISUAL_SPREAD_X = 2.25;
 
       const readoutEl = document.getElementById('simTimeReadout');
       if (readoutEl) {
@@ -1245,7 +1270,6 @@
         ? states.filter(s => s.isFocus || s.isSelected)
         : states;
 
-      // 垂直防重疊求解器
       const minSepX = 36;
       const minSepY = 24;
       for (let iter = 0; iter < 3; iter++) {
@@ -1286,7 +1310,6 @@
         ctx.save();
         ctx.globalAlpha = alpha;
 
-        // A. 走線軌跡（以馬號專屬顏色繪製半透明虛線）
         if (simTime > 0.2) {
           ctx.beginPath();
           const tStart = Math.max(0, simTime - 7.5);
@@ -1310,7 +1333,6 @@
           ctx.globalAlpha = alpha;
         }
 
-        // B. 核心投注馬 / 硬傷警示馬光環
         if (isTarget || isTrap || isSelected) {
           ctx.beginPath();
           ctx.arc(cx - 4, cy, 16, 0, Math.PI * 2);
@@ -1323,13 +1345,11 @@
           ctx.setLineDash([]);
         }
 
-        // C. 繪製原色馬匹 Emoji（不上色，天然左向配合右跑去左）
         ctx.font = '24px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('🐎', cx - 6, cy + 1);
 
-        // D. 僅為馬號加上專屬顏色高對比膠囊（位於馬匹右上方）
         const numStr = String(runner.no);
         ctx.font = '900 10.5px sans-serif';
         const pillW = numStr.length > 1 ? 20 : 16;
@@ -1350,7 +1370,6 @@
         ctx.textBaseline = 'middle';
         ctx.fillText(numStr, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
 
-        // E. 焦點馬 / 點選馬 / 衝線前 3 名浮動資訊牌（2D 避讓不重疊）
         const showFloatTag = isSelected || isFocus || (st.finished && sim.sim_rank <= 3);
         if (showFloatTag) {
           ctx.textAlign = 'left';
@@ -1421,7 +1440,6 @@
         );
       }
 
-      // 支援按馬號（預設）或按 AI 勝出機率排名排序
       if (runnerSortBy === 'prob') {
         list.sort((a, b) => (a.ai_win_rank || 99) - (b.ai_win_rank || 99) || a.no - b.no);
       } else {
@@ -1560,7 +1578,7 @@
 
           <div class="ticket-box">
             <div>
-              <div class="ticket-label">建議投注陣式與組合</div>
+              <div class="ticket-label">建議投注陣式與組合（逐注明細）</div>
               <div class="ticket-mode-badge">🎫 ${race.bet_mode}</div>
               ${renderBetTicketVisual(race)}
               <button class="copy-btn" id="copyTicketBtn" onclick="copyTicket('${copyText.replace(/'/g, "\\'")}', 'copyTicketBtn')">📋 複製投注指令</button>
