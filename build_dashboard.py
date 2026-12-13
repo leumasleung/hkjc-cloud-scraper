@@ -155,7 +155,6 @@ def parse_gemini_sim_400m(raw_str: str) -> dict:
                     "margin_lengths": round(margin_l, 2),
                     "tactic_note": tactic
                 }
-    # 依 sim_rank 校準衝線時間單調遞增，確保視覺衝線次序與 Gemini 預測名次 100% 一致
     if result:
         ordered = sorted(result.values(), key=lambda s: (s["sim_rank"], s["margin_lengths"]))
         base_win_t = min(s["t_finish"] for s in ordered)
@@ -258,7 +257,6 @@ def fallback_simulate_and_rank(
 ):
     """當 Gemini 尚未填寫 Q/R 欄時的備援計算（與 Gemini 定位與市場賠率對齊）"""
     is_fast_pace = any(k in str(pace_tag) for k in ("偏快", "互燒", "快步速", "消耗"))
-    is_slow_pace = any(k in str(pace_tag) for k in ("偏慢", "慢步速", "單頭", "踱步"))
     is_awt = "AWT" in course_code or "泥" in course_code
     is_hv = "HV" in course_code
     is_st_1000 = (not is_awt) and (not is_hv) and (dist == 1000)
@@ -268,17 +266,14 @@ def fallback_simulate_and_rank(
         hno = str(rc.get("馬號", "")).strip()
         hid = rc.get("horse_id", "")
         h_runs = runs_by_hid.get(hid, [])
-        h_trials = trials_by_hid.get(hid, [])
         draw = safe_int(rc.get("實質檔位"), 7)
         if not isinstance(draw, int):
             draw = 7
         gear = str(rc.get("配備", "") or "")
-        jockey_trial = str(rc.get("騎師親試", "")).strip()
         role_tag, _ = focus_map.get(hno, ("一般", ""))
         win_odds = safe_float(win_map.get(hno), 20.0)
         is_unraced = len(h_runs) == 0
 
-        # 400m 排位
         c400 = 5.5 + (draw - 1) * 0.42 if is_unraced else 3.5 + (draw - 1) * 0.40
         for run in h_runs[:1]:
             toks = [int(x) for x in str(run.get("沿途走位", "")).split() if x.isdigit()]
@@ -287,7 +282,6 @@ def fallback_simulate_and_rank(
         if any(g in gear for g in ("B1", "CP1")):
             c400 -= 1.4
 
-        # 勝率分數（結合賠率隱含勝率與 AI 定位）
         implied = 1.0 / max(1.2, win_odds)
         mult = 1.0
         if any(k in role_tag for k in ("核心", "包廂", "配備變", "降班", "精銳")):
@@ -310,7 +304,6 @@ def fallback_simulate_and_rank(
     for idx, x in enumerate(prob_ranked, start=1):
         prob_map[x["hno"]] = {"ai_win_rank": idx, "ai_win_prob": x["ai_win_prob"]}
 
-    # 依 ai_win_rank 反推 400m→終點視覺模擬，確保兩者 100% 一致
     pace_sorted = sorted(raw_runners, key=lambda x: (x["c400"], x["draw"]))
     sim_map = {}
     for idx, x in enumerate(pace_sorted):
@@ -386,10 +379,14 @@ def main():
             trials_by_hid.setdefault(hid, []).append(t)
 
     latest_odds_by_race = {}
+    latest_odds_time = ""
     for o in odds_rows:
+        ot = o.get("擷取時間(HKT)", "").strip()
+        if ot > latest_odds_time:
+            latest_odds_time = ot
         try:
             rno = int(o["場次"])
-            if rno not in latest_odds_by_race or o.get("擷取時間(HKT)", "") > latest_odds_by_race[rno].get("擷取時間(HKT)", ""):
+            if rno not in latest_odds_by_race or ot > latest_odds_by_race[rno].get("擷取時間(HKT)", ""):
                 latest_odds_by_race[rno] = o
         except (ValueError, KeyError):
             continue
@@ -403,7 +400,10 @@ def main():
         except (ValueError, KeyError):
             continue
 
-    w_latest = weather_rows[0] if weather_rows else {}
+    w_latest = sorted(weather_rows, key=lambda x: x.get("擷取時間(HKT)", ""), reverse=True)[0] if weather_rows else {}
+    latest_weather_time = w_latest.get("擷取時間(HKT)", "").strip()
+    latest_profile_time = max((h.get("更新時間", "").strip() for h in horse_rows.values()), default="")
+
     wind_str = w_latest.get("直路風向風速", "--")
     wind_kmh = parse_wind_speed(wind_str)
     going_str = w_latest.get("草地掛牌", "--")
@@ -452,7 +452,6 @@ def main():
         bet_combo = a_row.get("建議投注組合") or "待 Gemini 排程任務寫入組合"
         std_400 = get_std_final_400(std_rows, course_label, dist, r_class)
 
-        # 優先直接讀取 Gemini 寫入的 Q 欄（AI勝率排名明細）與 R 欄（最後400米走位推演）
         gemini_prob_map = parse_win_prob_ranks(a_row.get("AI勝率排名明細", ""))
         gemini_sim_map = parse_gemini_sim_400m(a_row.get("最後400米走位推演", ""))
 
@@ -527,6 +526,10 @@ def main():
 
     now_hkt = datetime.now(HKT).strftime("%Y-%m-%d %H:%M HKT")
     ai_badge_txt = f"Gemini 推演：{latest_ai_time} HKT" if latest_ai_time else f"同步時間：{now_hkt}"
+    key_data_latest = max(
+        [t for t in (latest_odds_time, latest_weather_time, latest_profile_time) if t],
+        default=""
+    )
     dashboard_payload = {
         "meta": {
             "race_date": target_date,
@@ -538,6 +541,12 @@ def main():
             "wind_grade": w_latest.get("風力強度分級", "微風"),
             "weather_summary": w_latest.get("降雨量與天氣", "--"),
             "updated_at": ai_badge_txt,
+            "ai_updated_at": f"{latest_ai_time} HKT" if latest_ai_time else "--",
+            "key_data_updated_at": f"{key_data_latest} HKT" if key_data_latest else "--",
+            "odds_updated_at": f"{latest_odds_time} HKT" if latest_odds_time else "--",
+            "weather_updated_at": f"{latest_weather_time} HKT" if latest_weather_time else "--",
+            "card_updated_at": f"{latest_profile_time} HKT" if latest_profile_time else "--",
+            "json_built_at": now_hkt,
             "db_stats": f"馬匹檔案 {len(horse_rows)} 匹 · 歷季賽績 {len(all_runs)} 筆 · 試閘明細 {len(all_trials)} 筆 · 已完成 AI 分析 {len(ai_by_race)}/{len(race_nos)} 場"
         },
         "races": races_output
@@ -546,7 +555,7 @@ def main():
     with open("dashboard_data.json", "w", encoding="utf-8") as f:
         json.dump(dashboard_payload, f, ensure_ascii=False, indent=2)
 
-    print(f"dashboard_data.json 更新完成：共 {len(races_output)} 場（含 {len(ai_by_race)} 場 Gemini 分析、AI 勝率排名及同步 400m 走位）。")
+    print(f"dashboard_data.json 更新完成：共 {len(races_output)} 場（關鍵數據更新：{key_data_latest} HKT｜Gemini 推演：{latest_ai_time} HKT）。")
 
 
 if __name__ == "__main__":
