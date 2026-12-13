@@ -31,7 +31,7 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
 
-# 正規化 8 表架構（全表支援跨賽日安全累積與自動欄位遷移）
+# 正規化 9 表架構（全表支援跨賽日安全累積與自動欄位遷移）
 SCHEMAS = {
     "馬匹檔案": [
         "horse_id", "烙號", "馬名", "英文名", "進口類別(PP/PPG)", "出生地/馬齡",
@@ -75,7 +75,8 @@ SCHEMAS = {
     "AI場次分析建議": [
         "ai_uid", "賽日", "場次", "更新時間(HKT)", "出擊判定", "判定標籤",
         "場地幾何標籤", "步速預判標籤", "觸發劇本", "建議投注陣式", "建議投注組合",
-        "彩池數學與實賠檢核", "動態PQ開關", "核心推演理據", "魔鬼代言人自檢", "焦點馬定位明細"
+        "彩池數學與實賠檢核", "動態PQ開關", "核心推演理據", "魔鬼代言人自檢", "焦點馬定位明細",
+        "AI勝率排名明細", "最後400米走位推演"
     ],
     "賽後覆盤與跑道狀態": [
         "賽日", "場次", "馬場欄位", "掛牌", "實測黃金跑線", "實測步速傾向", "劇本3覆蓋", "注碼陣式檢討"
@@ -296,7 +297,7 @@ def _format_odds_val(v: float) -> str:
     return f"{v:.1f}" if v < 100 else f"{int(round(v))}"
 
 
-def scrape_race_odds_snapshot(page, race_date: str, racecourse: str, race_no: int, r1_dt=None, baseline_win_map: dict = None):
+def scrape_race_odds_snapshot(page, race_date: str, racecourse: str, race_no: int, r1_dt=None, prev_win_map: dict = None):
     """
     開啟 https://bet.hkjc.com/ch/racing/wpq/{YYYY-MM-DD}/{ST|HV}/{RaceNo}
     透過攔截 GraphQL JSON（輔以 wp 頁面與 DOM 備援）一次取得：
@@ -356,23 +357,23 @@ def scrape_race_odds_snapshot(page, race_date: str, racecourse: str, race_no: in
     top3_win = sorted(win_map.items(), key=lambda kv: kv[1])[:3]
     top3_str = " / ".join(f"{h}號({_format_odds_val(v)}倍)" for h, v in top3_win) if top3_win else ""
 
-    # 3. 熱門變動與落飛提示（對比當日最早一筆快照）
+    # 3. 熱門變動與落飛提示（對比同賽日上一筆快照）
     steam_alerts = []
-    if baseline_win_map and win_map:
+    if prev_win_map and win_map:
         for h in sorted(win_map.keys(), key=int):
-            if h in baseline_win_map and baseline_win_map[h] > 0:
-                old_v = baseline_win_map[h]
+            if h in prev_win_map and prev_win_map[h] > 0:
+                old_v = prev_win_map[h]
                 new_v = win_map[h]
                 pct = (new_v - old_v) / old_v * 100.0
-                if pct <= -20.0 and new_v <= 25.0:
+                if pct <= -18.0 and new_v <= 30.0:
                     steam_alerts.append(
                         f"🔥落飛:{h}號({_format_odds_val(old_v)}→{_format_odds_val(new_v)}, {int(round(pct))}%)"
                     )
-                elif pct >= 35.0 and old_v <= 15.0:
+                elif pct >= 25.0 and old_v <= 20.0:
                     steam_alerts.append(
                         f"⬆️回飛:{h}號({_format_odds_val(old_v)}→{_format_odds_val(new_v)}, +{int(round(pct))}%)"
                     )
-    steam_str = " | ".join(steam_alerts) if steam_alerts else ("基準快照(無前值對比)" if not baseline_win_map else "無顯著落飛(≥20%)")
+    steam_str = " | ".join(steam_alerts) if steam_alerts else ("基準快照(無前值對比)" if not prev_win_map else "賠率平穩(無顯著異動)")
 
     # 4. 連贏 (QIN) 熱門前 15 + 完整矩陣
     def pair_sort_key(kv):
@@ -397,7 +398,7 @@ def scrape_race_odds_snapshot(page, race_date: str, racecourse: str, race_no: in
 
 
 def odds_sort_key(row):
-    """按 賽日降冪、擷取時間降冪、場次升冪 排列，確保最新時段各場次緊密置頂"""
+    """按 賽日降冪、場次升冪、擷取時間降冪 排列，確保最新賽日置頂"""
     dt = str(row[1]) if len(row) > 1 else ""
     ts = str(row[4]) if len(row) > 4 else ""
     try:
@@ -406,7 +407,7 @@ def odds_sort_key(row):
         rno = 99
     inv_dt = "".join(chr(255 - ord(c)) for c in dt) if dt else "\xff"
     inv_ts = "".join(chr(255 - ord(c)) for c in ts) if ts else "\xff"
-    return (inv_dt, inv_ts, rno)
+    return (inv_dt, rno, inv_ts)
 
 
 def parse_win_map_from_cell(cell_str: str) -> dict:
@@ -422,12 +423,12 @@ def parse_win_map_from_cell(cell_str: str) -> dict:
 
 
 def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=None):
-    """批量抓取整日所有場次的 獨贏、位置、連贏、位置Q 賠率並寫入《賠率走勢與彩池快照》"""
+    """批量抓取整日所有場次的 獨贏、位置、連贏、位置Q 賠率並以「每賽日每場最新 1 筆」覆蓋寫入《賠率走勢與彩池快照》"""
     ws_odds = ss.worksheet("賠率走勢與彩池快照")
     existing = ws_odds.get_all_values()[1:]
 
-    # 找出當日各場次最早一筆快照作為落飛對比基準
-    earliest_by_race = {}  # rno -> (ts, win_map)
+    # 找出當日各場次目前試算表內既有的最新一筆快照，作為覆蓋前落飛對比基準
+    prev_by_race = {}  # rno -> (ts, win_map)
     for r in existing:
         if len(r) >= 7 and str(r[1]).strip() == race_date:
             try:
@@ -435,19 +436,20 @@ def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: 
             except (ValueError, TypeError):
                 continue
             ts = str(r[4]).strip()
-            if rno not in earliest_by_race or ts < earliest_by_race[rno][0]:
-                earliest_by_race[rno] = (ts, parse_win_map_from_cell(r[6]))
+            if rno not in prev_by_race or ts >= prev_by_race[rno][0]:
+                prev_by_race[rno] = (ts, parse_win_map_from_cell(r[6]))
 
     new_rows = []
     for r_no in range(1, max_race + 1):
-        base_map = earliest_by_race[r_no][1] if r_no in earliest_by_race else None
-        row = scrape_race_odds_snapshot(page, race_date, racecourse, r_no, r1_dt, base_map)
+        prev_map = prev_by_race[r_no][1] if r_no in prev_by_race else None
+        row = scrape_race_odds_snapshot(page, race_date, racecourse, r_no, r1_dt, prev_map)
         if row:
             new_rows.append(row)
 
     if new_rows:
-        upsert_sheet_rows(ws_odds, 0, new_rows, sort_fn=odds_sort_key, preserve_nonempty=False)
-        print(f"彩池賠率快照寫入完成：共 {len(new_rows)}/{max_race} 場（含 WIN/PLA/QIN/QPL 完整矩陣）。")
+        # 依複合鍵 (賽日=col 1, 場次=col 2) 覆蓋寫入，每個賽日每場僅保留最新 1 筆快照
+        upsert_sheet_rows_by_composite_key(ws_odds, (1, 2), new_rows, sort_fn=odds_sort_key, preserve_nonempty=False)
+        print(f"彩池賠率快照覆蓋更新完成：共 {len(new_rows)}/{max_race} 場（每賽日每場僅保留最新 1 筆）。")
     else:
         print(f"賽日 {race_date} 彩池尚未開售或暫無賠率數據。")
 
@@ -1363,6 +1365,62 @@ def upsert_sheet_rows(ws, key_col_idx: int, new_rows: list, sort_fn=None, preser
     safe_write_sheet(ws, [header] + data_rows)
 
 
+def upsert_sheet_rows_by_composite_key(
+    ws, key_col_indices: tuple, new_rows: list, sort_fn=None, preserve_nonempty: bool = False
+):
+    """依複合鍵（例如 (賽日, 馬場) 或 (賽日, 場次)）原地覆蓋更新，每個賽日僅保留最新 1 筆快照，並自動合併舊重複列"""
+    if not new_rows:
+        return
+
+    all_values = ws.get_all_values()
+    header = SCHEMAS.get(ws.title, all_values[0])
+    target_len = len(header)
+
+    dedup_rows = []
+    index_map = {}
+    for row in all_values[1:]:
+        if not any(str(c).strip() for c in row):
+            continue
+        r = list(row[:target_len])
+        while len(r) < target_len:
+            r.append("")
+        comp_key = tuple(str(r[idx]).strip() for idx in key_col_indices if idx < len(r))
+        if not all(comp_key):
+            dedup_rows.append(r)
+            continue
+        if comp_key in index_map:
+            dedup_rows[index_map[comp_key]] = r
+        else:
+            index_map[comp_key] = len(dedup_rows)
+            dedup_rows.append(r)
+
+    for r in new_rows:
+        row_norm = list(r[:target_len])
+        while len(row_norm) < target_len:
+            row_norm.append("")
+        comp_key = tuple(str(row_norm[idx]).strip() for idx in key_col_indices if idx < len(row_norm))
+        if not all(comp_key):
+            continue
+        if comp_key in index_map:
+            existing = dedup_rows[index_map[comp_key]]
+            if preserve_nonempty:
+                merged = [
+                    row_norm[i] if str(row_norm[i]).strip() != "" else existing[i]
+                    for i in range(target_len)
+                ]
+                dedup_rows[index_map[comp_key]] = merged
+            else:
+                dedup_rows[index_map[comp_key]] = row_norm
+        else:
+            index_map[comp_key] = len(dedup_rows)
+            dedup_rows.append(row_norm)
+
+    if sort_fn:
+        dedup_rows.sort(key=sort_fn)
+
+    safe_write_sheet(ws, [header] + dedup_rows)
+
+
 def replace_racedate_and_accumulate(ws, race_date: str, new_entries: list):
     if not new_entries:
         return
@@ -1504,7 +1562,7 @@ def backfill_results_and_sectionals(ws_runs, page, session: requests.Session, ma
 # ==========================================
 
 def run_weather(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=None):
-    """賽日每小時天氣與跑道監測＋即時 WIN/PLA/QIN/QPL 賠率快照"""
+    """賽日天氣與跑道監測＋即時 WIN/PLA/QIN/QPL 賠率快照（每賽日僅保留最新 1 筆覆蓋更新）"""
     now_hkt = datetime.now(HKT)
     today_str = now_hkt.strftime("%Y/%m/%d")
 
@@ -1524,10 +1582,11 @@ def run_weather(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=
 
     ws_weather = ss.worksheet("天氣與跑道監測")
     row = scrape_windtracker_snapshot(page, race_date, racecourse, r1_dt)
-    upsert_sheet_rows(ws_weather, 0, [row], sort_fn=weather_sort_key, preserve_nonempty=False)
-    print(f"天氣與跑道監測寫入成功：{row[0]} | {row[5]} | 硬度:{row[7]} | {row[10]}")
+    # 依複合鍵 (賽日=col 1, 馬場=col 2) 覆蓋寫入，每個賽日僅保留最新 1 筆快照
+    upsert_sheet_rows_by_composite_key(ws_weather, (1, 2), [row], sort_fn=weather_sort_key, preserve_nonempty=False)
+    print(f"天氣與跑道監測覆蓋更新成功：{row[0]} | {row[5]} | 硬度:{row[7]} | {row[10]}")
 
-    # 同步抓取當下各場 WIN / PLA / QIN / QPL 賠率走勢快照
+    # 同步抓取當下各場 WIN / PLA / QIN / QPL 賠率走勢快照（覆蓋同賽日同場次舊快照）
     capture_all_races_odds(ss, page, race_date, racecourse, max_race, r1_dt)
 
 
@@ -1695,11 +1754,11 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
 
     try:
         w_row = scrape_windtracker_snapshot(page, race_date, racecourse, r1_dt)
-        upsert_sheet_rows(ws_weather, 0, [w_row], sort_fn=weather_sort_key, preserve_nonempty=False)
+        upsert_sheet_rows_by_composite_key(ws_weather, (1, 2), [w_row], sort_fn=weather_sort_key, preserve_nonempty=False)
     except Exception as e:
         print(f"順帶抓取基準天氣失敗: {e}")
 
-    # 若彩池已開售，順帶抓取基準賠率快照
+    # 若彩池已開售，順帶抓取最新賠率快照並覆蓋同賽日同場次舊列
     try:
         capture_all_races_odds(ss, page, race_date, racecourse, max_race, r1_dt)
     except Exception as e:
