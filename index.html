@@ -98,6 +98,11 @@
       transition: all 0.15s;
     }
     .btn-ghost:hover { border-color: var(--accent); }
+    .btn-ghost.active-toggle {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
 
     .telemetry-strip {
       display: flex;
@@ -205,22 +210,232 @@
     .context-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .chip { font-size: 0.8rem; padding: 4px 10px; border-radius: 6px; background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted); font-weight: 600; }
 
+    /* 視覺化投注飛單 Typography 強化 */
     .ticket-box {
       background: var(--surface-alt);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 16px;
       display: grid;
-      grid-template-columns: 1.3fr 1fr;
-      gap: 16px;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 18px;
     }
-    @media (max-width: 820px) { .ticket-box { grid-template-columns: 1fr; } }
-    .ticket-label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; color: var(--text-subtle); margin-bottom: 4px; }
-    .ticket-mode { font-size: 0.92rem; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
-    .ticket-combo { font-size: 1.12rem; font-weight: 800; color: var(--text); margin-bottom: 10px; line-height: 1.4; }
+    @media (max-width: 860px) { .ticket-box { grid-template-columns: 1fr; } }
+    .ticket-label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; color: var(--text-subtle); margin-bottom: 6px; }
+    .ticket-mode-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      font-weight: 800;
+      color: var(--accent);
+      background: rgba(2, 132, 199, 0.10);
+      border: 1px solid rgba(2, 132, 199, 0.28);
+      padding: 4px 10px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+    }
+    .ticket-legs {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .bet-leg-card {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .bet-leg-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .bet-type-pill {
+      font-size: 0.75rem;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--text);
+      color: var(--surface);
+      letter-spacing: 0.02em;
+    }
+    .bet-horse-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 9px 4px 5px;
+      font-weight: 800;
+      font-size: 0.96rem;
+      color: var(--text);
+    }
+    .bet-num-sq {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 5px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-weight: 900;
+    }
+    .bet-sep {
+      font-weight: 900;
+      color: var(--text-subtle);
+      font-size: 0.9rem;
+    }
+    .bet-odds-pill {
+      font-size: 0.86rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--action-bg);
+      color: var(--action-text);
+      border: 1px solid var(--action-border);
+      white-space: nowrap;
+    }
+    .bet-raw-note {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+      margin-top: 4px;
+    }
     .copy-btn { background: var(--text); color: var(--surface); border: none; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
     .math-item { font-size: 0.86rem; color: var(--text-muted); margin-bottom: 8px; }
     .math-item strong { color: var(--text); }
+
+    /* 直路 400m 動態模擬器樣式 */
+    .sim-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    .sim-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .sim-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .sim-scrubber {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      min-width: 240px;
+    }
+    .sim-scrubber input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .sim-time-readout {
+      font-size: 0.8rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .canvas-shell {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+      background: #0f291e;
+    }
+    #raceSimCanvas {
+      display: block;
+      width: 100%;
+      height: 400px;
+      cursor: pointer;
+    }
+    @media (max-width: 640px) {
+      #raceSimCanvas { height: 340px; }
+    }
+    .sim-roster {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .roster-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: var(--surface-alt);
+      border: 1.5px solid var(--border);
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 0.12s, box-shadow 0.12s;
+    }
+    .roster-chip:hover { transform: translateY(-1px); }
+    .roster-chip.is-selected { box-shadow: 0 0 0 2px var(--accent); }
+    .roster-swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      display: inline-block;
+      border: 1px solid rgba(255,255,255,0.6);
+    }
+    .sim-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      font-size: 0.76rem;
+      color: var(--text-subtle);
+      margin-top: 8px;
+    }
+    .sim-podium {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    @media (max-width: 900px) { .sim-podium { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { .sim-podium { grid-template-columns: 1fr; } }
+    .podium-item {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 0.8rem;
+    }
+    .podium-item.is-pick {
+      background: var(--action-bg);
+      border-color: var(--action-border);
+    }
+    .podium-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+    .podium-sub { font-size: 0.75rem; color: var(--text-muted); }
 
     .analysis-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-bottom: 16px; }
     @media (max-width: 900px) { .analysis-grid { grid-template-columns: 1fr; } }
@@ -243,9 +458,9 @@
     .o-chip.value-hit { background: var(--action-bg); border-color: var(--action-border); color: var(--action-text); }
 
     .table-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .search-input { background: var(--surface-alt); border: 1px solid var(--border); color: var(--text); padding: 6px 12px; border-radius: 8px; font-size: 0.84rem; min-width: 180px; }
+    .search-input { background: var(--surface-alt); border: 1px solid var(--border); color: var(--text); padding: 6px 12px; border-radius: 8px; font-size: 0.84rem; min-width: 170px; }
     .table-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 760px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 920px; }
     th { background: var(--surface-alt); color: var(--text-muted); font-weight: 700; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
     td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
     tr:last-child td { border-bottom: none; }
@@ -256,6 +471,8 @@
     .role-warn { background: var(--pass-bg); color: var(--pass-text); border: 1px solid var(--pass-border); }
     .role-watch { background: var(--micro-bg); color: var(--micro-text); border: 1px solid var(--micro-border); }
     .role-normal { background: var(--surface-alt); color: var(--text-subtle); border: 1px solid var(--border); }
+    .prob-bar-bg { width: 76px; height: 6px; background: var(--border); border-radius: 999px; overflow: hidden; margin-top: 4px; }
+    .prob-bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
     .odds-num { font-weight: 800; font-variant-numeric: tabular-nums; }
     .odds-hot { color: #dc2626; }
     .odds-mid { color: #059669; }
@@ -300,13 +517,52 @@
     let currentFilter = 'ALL';
     let currentRaceNo = 1;
     let onlyFocusRunners = false;
+    let runnerSortBy = 'no'; // 'no' (預設按馬號) 或 'prob' (按 AI 勝出機率排名)
     let searchQuery = '';
+
+    // 1–14 號專屬高對比馬號色盤（僅套用於馬號，馬 Emoji 保持原色）
+    const HORSE_COLORS = {
+      1:  { bg: '#ef4444', fg: '#ffffff' },
+      2:  { bg: '#3b82f6', fg: '#ffffff' },
+      3:  { bg: '#10b981', fg: '#ffffff' },
+      4:  { bg: '#f59e0b', fg: '#0f172a' },
+      5:  { bg: '#8b5cf6', fg: '#ffffff' },
+      6:  { bg: '#06b6d4', fg: '#0f172a' },
+      7:  { bg: '#f97316', fg: '#ffffff' },
+      8:  { bg: '#ec4899', fg: '#ffffff' },
+      9:  { bg: '#84cc16', fg: '#0f172a' },
+      10: { bg: '#6366f1', fg: '#ffffff' },
+      11: { bg: '#14b8a6', fg: '#ffffff' },
+      12: { bg: '#e11d48', fg: '#ffffff' },
+      13: { bg: '#38bdf8', fg: '#0f172a' },
+      14: { bg: '#eab308', fg: '#0f172a' }
+    };
+
+    function getHorseColor(no) {
+      return HORSE_COLORS[no] || { bg: '#64748b', fg: '#ffffff' };
+    }
+
+    // 400m 動態模擬器狀態
+    let simAnimId = null;
+    let simPlaying = true;
+    let simSpeedMult = 1.0;
+    let simTime = 0.0;
+    let simMaxTime = 24.5;
+    let simFocusOnly = false;
+    let selectedHorseNo = null;
+    let renderedHitboxes = [];
+    let lastFrameTs = null;
 
     const themeBtn = document.getElementById('themeToggle');
     themeBtn.addEventListener('click', () => {
       const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
       document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
       themeBtn.textContent = isDark ? '🌙 深色模式' : '☀️ 淺色模式';
+      drawSimFrame();
+    });
+
+    window.addEventListener('resize', () => {
+      if (RACE_DATA) drawSimFrame();
     });
 
     async function loadDashboardData() {
@@ -358,7 +614,7 @@
       const items = [
         { key: 'ALL', label: `全部場次 (${races.length})` },
         { key: 'ACTION', label: `🟢 建議出擊 (${races.filter(r => r.status === 'ACTION').length})` },
-        { key: 'MICRO', label: `🟡 太熱輕注 (${races.filter(r => r.status === 'MICRO').length})` },
+        { key: 'MICRO', label: `🟡 輕注狙擊 (${races.filter(r => r.status === 'MICRO').length})` },
         { key: 'PASS', label: `🔴 PASS 觀望 (${races.filter(r => r.status === 'PASS').length})` }
       ];
       document.getElementById('filterPills').innerHTML = items.map(it => `
@@ -387,6 +643,7 @@
     function selectRace(rno) {
       currentRaceNo = rno;
       searchQuery = '';
+      selectedHorseNo = null;
       renderRaceNav();
       renderMainRace();
     }
@@ -425,20 +682,735 @@
       renderMainRace();
     }
 
+    function setRunnerSort(mode) {
+      runnerSortBy = mode;
+      renderRunnerTableBody();
+      const btnNo = document.getElementById('sortNoBtn');
+      const btnProb = document.getElementById('sortProbBtn');
+      if (btnNo) btnNo.classList.toggle('active-toggle', runnerSortBy === 'no');
+      if (btnProb) btnProb.classList.toggle('active-toggle', runnerSortBy === 'prob');
+    }
+
     function updateSearch(val) {
       searchQuery = val.trim().toLowerCase();
       renderRunnerTableBody();
     }
 
     function getRoleClass(tag) {
-      if (tag.includes('核心') || tag.includes('受惠') || tag.includes('配腳') || tag.includes('指標')) return 'role-core';
+      if (tag.includes('核心') || tag.includes('受惠') || tag.includes('配腳') || tag.includes('指標') || tag.includes('包廂') || tag.includes('伏兵') || tag.includes('精銳')) return 'role-core';
       if (tag.includes('硬傷') || tag.includes('重創') || tag.includes('警示') || tag.includes('偏熱') || tag.includes('隱憂')) return 'role-warn';
       if (tag !== '一般') return 'role-watch';
       return 'role-normal';
     }
 
+    function isShaTin1000m(race) {
+      const course = String(race.course || '');
+      const isAwt = /AWT|泥/.test(course);
+      const isHv = /HV|跑馬地/.test(course);
+      return !isAwt && !isHv && Number(race.distance) === 1000;
+    }
+
+    // =========================================================
+    // 視覺化建議投注組合解析器（清晰呈現每注馬號、馬名、彩池類型與實賠）
+    // =========================================================
+    function renderHorsePillHtml(no, nameByNo) {
+      const hCol = getHorseColor(no);
+      const name = nameByNo[no] || '';
+      return `
+        <span class="bet-horse-pill">
+          <span class="bet-num-sq" style="background:${hCol.bg};color:${hCol.fg};">${no}</span>
+          <span>${name}</span>
+        </span>
+      `;
+    }
+
+    function renderBetTicketVisual(race) {
+      const raw = String(race.bet_combo || '').trim();
+      const mode = String(race.bet_mode || '');
+      const nameByNo = {};
+      (race.runners || []).forEach(r => { nameByNo[r.no] = r.name; });
+
+      // 1. PASS 觀望局：提取觀察馬
+      if (race.status === 'PASS') {
+        const obsPart = raw.split(/[；;]/)[0];
+        const nums = [];
+        const re = /(\d{1,2})\s*([^\d（(\s\/、,，：:]+)/g;
+        let m;
+        while ((m = re.exec(obsPart)) !== null) {
+          const n = parseInt(m[1], 10);
+          if (nameByNo[n] && !nums.includes(n)) nums.push(n);
+        }
+        const pills = nums.map(n => renderHorsePillHtml(n, nameByNo)).join('');
+        return `
+          <div class="ticket-legs">
+            <div class="bet-leg-card" style="border-color:var(--pass-border);background:var(--pass-bg);">
+              <div class="bet-leg-left">
+                <span class="bet-type-pill" style="background:#be123c;color:#fff;">PASS 觀察馬</span>
+                ${pills || '<span style="font-weight:700;">嚴守 0 注觀望</span>'}
+              </div>
+              <span class="bet-odds-pill" style="background:var(--surface);color:var(--pass-text);border-color:var(--pass-border);">0 注</span>
+            </div>
+          </div>
+          <div class="bet-raw-note">${raw}</div>
+        `;
+      }
+
+      // 2. 偵測「3馬複式互串」
+      if (/互串/.test(raw) || /互串/.test(mode)) {
+        const nums = [];
+        const re = /(\d{1,2})\s*([^\d（(\s\-－—、,，：:]+)/g;
+        let m;
+        while ((m = re.exec(raw)) !== null) {
+          const n = parseInt(m[1], 10);
+          if (nameByNo[n] && !nums.includes(n)) nums.push(n);
+        }
+        if (nums.length >= 2) {
+          const pills = nums.map(n => renderHorsePillHtml(n, nameByNo)).join('<span class="bet-sep">×</span>');
+          return `
+            <div class="ticket-legs">
+              <div class="bet-leg-card" style="border-color:var(--action-border);">
+                <div class="bet-leg-left">
+                  <span class="bet-type-pill" style="background:#059669;color:#fff;">連贏 Q 複式互串</span>
+                  ${pills}
+                </div>
+                <span class="bet-odds-pill">共 ${nums.length === 3 ? 3 : (nums.length * (nums.length - 1)) / 2} 注</span>
+              </div>
+            </div>
+            <div class="bet-raw-note">${raw}</div>
+          `;
+        }
+      }
+
+      // 3. 多注拆解（以「＋」或「+」分段，例如 2 注 PQ、1 注 Q 或 1–2 注 WIN）
+      const defaultType = /PQ|位置\s*Q/i.test(raw + mode)
+        ? '位置 Q (PQ)'
+        : (/WIN|獨贏/i.test(raw + mode) ? '獨贏 WIN' : '連贏 Q');
+
+      const cleaned = raw.replace(/^[^：:]+[：:]\s*/, '');
+      const segments = cleaned.split(/\s*[＋+]\s*/).filter(s => s.trim());
+      const legCards = segments.map((seg, idx) => {
+        const nums = [];
+        const re = /(\d{1,2})\s*([^\d（(\s配拖\-－—、,，：:]+)/g;
+        let m;
+        while ((m = re.exec(seg)) !== null) {
+          const n = parseInt(m[1], 10);
+          if (nameByNo[n] && !nums.includes(n)) nums.push(n);
+        }
+        // 若正則未匹配到馬名，嘗試從 "4-9 PQ" 提取馬號
+        if (!nums.length) {
+          const pairM = seg.match(/(\d{1,2})\s*[-－]\s*(\d{1,2})/);
+          if (pairM) {
+            nums.push(parseInt(pairM[1], 10), parseInt(pairM[2], 10));
+          }
+        }
+        const oddsMatch = seg.match(/實賠\s*(\d+(?:\.\d+)?)\s*倍/) || seg.match(/(\d+(?:\.\d+)?)\s*倍[）)]?\s*$/);
+        const oddsStr = oddsMatch ? `實賠 ${oddsMatch[1]} 倍` : '';
+        const legType = /PQ|位置\s*Q/i.test(seg) ? '位置 Q (PQ)' : (/WIN|獨贏/i.test(seg) ? '獨贏 WIN' : defaultType);
+
+        if (!nums.length) return '';
+        const pills = nums.map(n => renderHorsePillHtml(n, nameByNo)).join('<span class="bet-sep">配</span>');
+        return `
+          <div class="bet-leg-card">
+            <div class="bet-leg-left">
+              <span class="bet-type-pill">${legType} #${idx + 1}</span>
+              ${pills}
+            </div>
+            ${oddsStr ? `<span class="bet-odds-pill">${oddsStr}</span>` : ''}
+          </div>
+        `;
+      }).filter(Boolean);
+
+      if (legCards.length) {
+        return `<div class="ticket-legs">${legCards.join('')}</div>`;
+      }
+      return `<div class="ticket-combo">${raw}</div>`;
+    }
+
+    // =========================================================
+    // 統一 AI 勝率與 400m 走位讀取（直接採用後端/Gemini 推算結果）
+    // =========================================================
+    function ensureRaceSimData(race) {
+      if (!race || !race.runners) return [];
+      const hasBackendSim = race.runners.every(r => r.sim_400m && typeof r.sim_400m.t_finish === 'number');
+      if (hasBackendSim) {
+        return race.runners.map(r => ({ runner: r, sim: r.sim_400m }));
+      }
+
+      // 備援：依獨贏賠率與 AI 定位計算一致的勝率排名與 400m 模擬
+      const isST1000 = isShaTin1000m(race);
+      const std400 = race.distance <= 1200 ? 22.75 : (race.distance <= 1600 ? 23.05 : 23.45);
+      const scored = race.runners.map(r => {
+        const winOdds = Number(r.win) || 20.0;
+        const implied = 1 / Math.max(1.2, winOdds);
+        const tag = String(r.role_tag || '');
+        let mult = 1.0;
+        if (/核心|包廂|配備變|降班|精銳/.test(tag)) mult = 1.25;
+        else if (/雙重硬傷|外疊警示|外檔硬傷|重創/.test(tag)) mult = 0.72;
+        return { runner: r, score: implied * mult };
+      });
+      const sumS = scored.reduce((a, b) => a + b.score, 0) || 1;
+      const ranked = [...scored].sort((a, b) => b.score - a.score);
+      const rankMap = {};
+      ranked.forEach((it, i) => {
+        rankMap[it.runner.no] = { rank: i + 1, prob: Number(((it.score / sumS) * 100).toFixed(1)) };
+      });
+
+      return race.runners.map((r, idx) => {
+        const d = Number(r.draw) || 7;
+        const rk = rankMap[r.no].rank;
+        r.ai_win_rank = r.ai_win_rank || rk;
+        r.ai_win_prob = r.ai_win_prob || rankMap[r.no].prob;
+        const posL = Number((idx * 0.8).toFixed(2));
+        const lane400 = isST1000 ? (d >= 10 ? 6.5 : 3.5) : (d <= 4 ? 1.2 : (d <= 8 ? 2.5 : 3.8));
+        const laneFin = isST1000 ? (d >= 10 ? 6.8 : 5.2) : (d <= 4 ? 2.3 : (d <= 8 ? 3.5 : 5.0));
+        const marginL = rk === 1 ? 0 : Number(((rk - 1) * 0.72).toFixed(2));
+        const tFin = Number((std400 + marginL * 0.14).toFixed(2));
+        const x0 = Number((400 + posL * 2.4).toFixed(2));
+        const t200 = Number((tFin * ((x0 - 200) / x0)).toFixed(2));
+        return {
+          runner: r,
+          sim: {
+            hno: String(r.no),
+            pos_400m_lengths: posL,
+            x0,
+            lane_400: lane400,
+            lane_200: Number(((lane400 + laneFin) * 0.5).toFixed(2)),
+            lane_finish: laneFin,
+            v1_kmh: Number((((x0 - 200) / Math.max(1, t200)) * 3.6).toFixed(1)),
+            v2_kmh: Number(((200 / Math.max(1, tFin - t200)) * 3.6).toFixed(1)),
+            t_200m: t200,
+            t_finish: tFin,
+            sim_rank: rk,
+            margin_lengths: marginL,
+            tactic_note: `${d}檔推演走線`
+          }
+        };
+      });
+    }
+
+    function getRunnerKinematicAt(sim, t) {
+      const t200 = Math.max(0.1, sim.t_200m);
+      const tFin = Math.max(t200 + 0.1, sim.t_finish);
+      if (t <= t200) {
+        const p = Math.max(0, t / t200);
+        const ease = p * p * (3 - 2 * p);
+        const x = sim.x0 - (sim.x0 - 200) * p;
+        const lane = sim.lane_400 + (sim.lane_200 - sim.lane_400) * ease;
+        const kmh = p > 0.8 ? sim.v1_kmh + (sim.v2_kmh - sim.v1_kmh) * ((p - 0.8) / 0.2) : sim.v1_kmh;
+        return { x, lane, kmh, finished: false };
+      } else if (t <= tFin) {
+        const p = (t - t200) / (tFin - t200);
+        const ease = p * p * (3 - 2 * p);
+        const x = 200 - 200 * p;
+        const lane = sim.lane_200 + (sim.lane_finish - sim.lane_200) * ease;
+        return { x, lane, kmh: sim.v2_kmh, finished: false };
+      } else {
+        const v2mps = sim.v2_kmh / 3.6;
+        const x = -v2mps * (t - tFin);
+        return { x, lane: sim.lane_finish, kmh: sim.v2_kmh, finished: true };
+      }
+    }
+
+    function initRaceSimulation(race) {
+      if (simAnimId) {
+        cancelAnimationFrame(simAnimId);
+        simAnimId = null;
+      }
+      const pairs = ensureRaceSimData(race);
+      if (!pairs.length) return;
+
+      const maxFin = Math.max(...pairs.map(p => p.sim.t_finish));
+      simMaxTime = Number((maxFin + 0.6).toFixed(1));
+      simTime = 0.0;
+      simPlaying = true;
+      lastFrameTs = null;
+
+      const slider = document.getElementById('simRangeSlider');
+      if (slider) {
+        slider.max = simMaxTime;
+        slider.value = 0;
+      }
+
+      const canvas = document.getElementById('raceSimCanvas');
+      if (canvas && !canvas.dataset.boundClick) {
+        canvas.dataset.boundClick = '1';
+        canvas.addEventListener('click', (e) => {
+          const rect = canvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+          let closest = null;
+          let minD = 28;
+          renderedHitboxes.forEach(hb => {
+            const d = Math.hypot(mx - hb.x, my - hb.y);
+            if (d < minD) {
+              minD = d;
+              closest = hb.no;
+            }
+          });
+          selectedHorseNo = (selectedHorseNo === closest) ? null : closest;
+          syncRosterChipHighlight();
+          drawSimFrame();
+        });
+      }
+
+      updateSimPlayBtn();
+      simLoop(performance.now());
+    }
+
+    function selectSimHorse(no) {
+      selectedHorseNo = (selectedHorseNo === no) ? null : no;
+      syncRosterChipHighlight();
+      drawSimFrame();
+    }
+
+    function syncRosterChipHighlight() {
+      document.querySelectorAll('.roster-chip').forEach(el => {
+        const no = Number(el.dataset.hno);
+        el.classList.toggle('is-selected', selectedHorseNo === no);
+      });
+    }
+
+    function simLoop(ts) {
+      if (!lastFrameTs) lastFrameTs = ts;
+      const dt = Math.min(0.05, (ts - lastFrameTs) / 1000);
+      lastFrameTs = ts;
+
+      if (simPlaying) {
+        simTime += dt * simSpeedMult;
+        if (simTime >= simMaxTime) {
+          simTime = simMaxTime;
+          simPlaying = false;
+          updateSimPlayBtn();
+        }
+        const slider = document.getElementById('simRangeSlider');
+        if (slider) slider.value = simTime.toFixed(2);
+      }
+
+      drawSimFrame();
+
+      if (simPlaying) {
+        simAnimId = requestAnimationFrame(simLoop);
+      } else {
+        simAnimId = null;
+      }
+    }
+
+    function toggleSimPlay() {
+      if (simTime >= simMaxTime) simTime = 0.0;
+      simPlaying = !simPlaying;
+      updateSimPlayBtn();
+      if (simPlaying) {
+        lastFrameTs = performance.now();
+        simAnimId = requestAnimationFrame(simLoop);
+      }
+    }
+
+    function replaySim() {
+      simTime = 0.0;
+      simPlaying = true;
+      updateSimPlayBtn();
+      lastFrameTs = performance.now();
+      if (!simAnimId) simAnimId = requestAnimationFrame(simLoop);
+    }
+
+    function toggleSimSpeed() {
+      simSpeedMult = simSpeedMult === 1.0 ? 0.5 : 1.0;
+      const btn = document.getElementById('simSpeedBtn');
+      if (btn) btn.textContent = simSpeedMult === 1.0 ? '⚡ 1.0x 常速' : '🐢 0.5x 慢鏡';
+    }
+
+    function toggleSimFocusFilter() {
+      simFocusOnly = !simFocusOnly;
+      const btn = document.getElementById('simFocusBtn');
+      if (btn) {
+        btn.classList.toggle('active-toggle', simFocusOnly);
+        btn.textContent = simFocusOnly ? '👁️ 顯示全場馬匹' : '🎯 僅看焦點馬軌跡';
+      }
+      drawSimFrame();
+    }
+
+    function scrubSimTime(val) {
+      simTime = parseFloat(val) || 0;
+      simPlaying = false;
+      updateSimPlayBtn();
+      drawSimFrame();
+    }
+
+    function updateSimPlayBtn() {
+      const btn = document.getElementById('simPlayBtn');
+      if (btn) btn.textContent = simPlaying ? '❚❚ 暫停' : '▶ 播放';
+    }
+
+    function isBetTargetHorse(race, hno) {
+      const combo = String(race.bet_combo || '');
+      const regex = new RegExp(`(^|[^0-9])${hno}([^0-9]|$)`);
+      return regex.test(combo);
+    }
+
+    function drawSimFrame() {
+      const canvas = document.getElementById('raceSimCanvas');
+      if (!canvas || !RACE_DATA) return;
+      const race = RACE_DATA.races.find(r => r.race_no === currentRaceNo);
+      if (!race) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(320, rect.width);
+      const H = Math.max(300, rect.height);
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+      }
+
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const isAwt = /AWT|泥/.test(race.course || '');
+      const isST1000 = isShaTin1000m(race);
+
+      const headerH = 30;
+      const topRailH = 26;
+      const bottomRailH = 26;
+      const trackTop = headerH + topRailH;
+      const trackBottom = H - bottomRailH;
+      const trackH = trackBottom - trackTop;
+
+      // 1. 跑道背景
+      if (isAwt) {
+        ctx.fillStyle = '#5c4632';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#6b523b';
+        for (let i = 0; i < 8; i++) ctx.fillRect(i * (W / 8), trackTop, W / 16, trackH);
+      } else {
+        ctx.fillStyle = '#143d29';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#184931';
+        for (let i = 0; i < 10; i++) ctx.fillRect(i * (W / 10), trackTop, W / 20, trackH);
+      }
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      ctx.fillRect(0, 0, W, headerH);
+
+      // 水平座標（右跑去左）：保留右側延伸緩衝區，讓拉開前後距離後的後追馬清晰可見
+      const xMin = -35;
+      const xMax = 455;
+      const mapX = (remM) => ((remM - xMin) / (xMax - xMin)) * W;
+
+      // 垂直座標（內欄在上方）
+      const mapY = (lane) => {
+        const clamped = Math.max(0.85, Math.min(7.2, lane));
+        const ratio = (clamped - 0.85) / (7.2 - 0.85);
+        return trackTop + 18 + ratio * (trackH - 36);
+      };
+
+      // 2. 上方內欄帶
+      if (isST1000) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.fillRect(0, headerH, W, topRailH);
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(0, trackTop); ctx.lineTo(W, trackTop); ctx.stroke();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '600 11px sans-serif';
+        ctx.fillText('⬆️ 內欄（沙田 1000m 直路賽較慢側 · 1–4檔）', 14, headerH + 17);
+      } else {
+        ctx.fillStyle = isAwt ? 'rgba(245, 158, 11, 0.24)' : 'rgba(16, 185, 129, 0.28)';
+        ctx.fillRect(0, headerH, W, topRailH);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(0, trackTop); ctx.lineTo(W, trackTop); ctx.stroke();
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '700 11px sans-serif';
+        const topRailLabel = isAwt
+          ? '⬆️ 泥地內欄（1疊易受前駒踢起泥頭）'
+          : `⬆️ 內欄保護帶（${RACE_DATA.meta.rail || race.course} · 1–2疊黃金包廂慳位帶）`;
+        ctx.fillText(topRailLabel, 14, headerH + 17);
+      }
+
+      // 3. 下方外欄帶
+      if (isST1000) {
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.30)';
+        ctx.fillRect(0, trackBottom, W, bottomRailH);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(0, trackBottom); ctx.lineTo(W, trackBottom); ctx.stroke();
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '800 11.5px sans-serif';
+        ctx.fillText('⬇️ 🏆 看台外欄黃金通道（沙田 1000m 直路賽外欄優勢帶 · 10–14檔順走）', 14, trackBottom + 17);
+      } else {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+        ctx.fillRect(0, trackBottom, W, bottomRailH);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(0, trackBottom); ctx.lineTo(W, trackBottom); ctx.stroke();
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 11px sans-serif';
+        ctx.fillText('⬇️ 看台外欄（大外疊追趕區 · 5–7疊）', 14, trackBottom + 17);
+      }
+
+      // 4. 疊數線
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.font = '600 10px sans-serif';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      for (let ln = 1; ln <= 6; ln++) {
+        const y = mapY(ln);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+        ctx.fillText(`${ln}疊`, W - 30, y - 3);
+      }
+      ctx.setLineDash([]);
+
+      // 5. 距離柱與左側終點線
+      const poles = [
+        { m: 400, label: '◀ 400m 入直路', color: 'rgba(255,255,255,0.48)', dash: [3, 3], align: 'right' },
+        { m: 300, label: '300m', color: 'rgba(255,255,255,0.24)', dash: [3, 5], align: 'center' },
+        { m: 200, label: '200m 最後衝刺', color: '#38bdf8', dash: [6, 4], align: 'center' },
+        { m: 100, label: '100m', color: 'rgba(255,255,255,0.28)', dash: [3, 5], align: 'center' }
+      ];
+      poles.forEach(p => {
+        const px = mapX(p.m);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.m === 200 ? 1.6 : 1;
+        ctx.setLineDash(p.dash);
+        ctx.beginPath(); ctx.moveTo(px, trackTop); ctx.lineTo(px, trackBottom); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = p.m === 200 ? '#7dd3fc' : '#e2e8f0';
+        ctx.font = p.m === 200 ? '700 11px sans-serif' : '600 10px sans-serif';
+        ctx.textAlign = p.align;
+        ctx.fillText(p.label, p.align === 'right' ? px - 4 : px, 19);
+      });
+      ctx.textAlign = 'left';
+
+      const finX = mapX(0);
+      const sqSize = 6;
+      for (let y = trackTop; y < trackBottom; y += sqSize) {
+        const rowIdx = Math.floor((y - trackTop) / sqSize);
+        ctx.fillStyle = rowIdx % 2 === 0 ? '#ffffff' : '#0f172a';
+        ctx.fillRect(finX - sqSize, y, sqSize, Math.min(sqSize, trackBottom - y));
+        ctx.fillStyle = rowIdx % 2 === 0 ? '#0f172a' : '#ffffff';
+        ctx.fillRect(finX, y, sqSize, Math.min(sqSize, trackBottom - y));
+      }
+      ctx.fillStyle = '#fde047';
+      ctx.font = '800 11px sans-serif';
+      ctx.fillText('🏁 終點', Math.max(6, finX - 16), 19);
+
+      const windTxt = `💨 ${RACE_DATA.meta.wind || '--'}`;
+      ctx.font = '700 11px sans-serif';
+      const wMetrics = ctx.measureText(windTxt);
+      const boxW = wMetrics.width + 16;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+      ctx.beginPath();
+      ctx.roundRect(W - boxW - 10, trackTop + 8, boxW, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = '#fcd34d';
+      ctx.fillText(windTxt, W - boxW - 2, trackTop + 23);
+
+      // 6. 計算每匹馬在 simTime 的座標，並拉開前後視覺馬位間距 (2.25x 相對領放馬放大，減少擠迫)
+      const pairs = ensureRaceSimData(race);
+      const rawStates = pairs.map(({ runner, sim }) => ({
+        runner,
+        sim,
+        st: getRunnerKinematicAt(sim, simTime)
+      }));
+
+      const leaderX = Math.min(...rawStates.map(s => s.st.x));
+      const VISUAL_SPREAD_X = 2.25; // 拉遠馬匹前後視覺距離
+
+      const readoutEl = document.getElementById('simTimeReadout');
+      if (readoutEl) {
+        readoutEl.textContent = `⏱️ ${simTime.toFixed(1)}s ｜ 領放馬距終點：${Math.max(0, leaderX).toFixed(0)}m`;
+      }
+
+      const states = rawStates.map(({ runner, sim, st }) => {
+        const displayX = leaderX + (st.x - leaderX) * VISUAL_SPREAD_X;
+        const isTarget = isBetTargetHorse(race, runner.no);
+        const isTrap = /硬傷|警示|重創/.test(runner.role_tag || '');
+        const isFocus = isTarget || isTrap || (runner.role_tag && runner.role_tag !== '一般');
+        const isSelected = selectedHorseNo === runner.no;
+        return {
+          runner,
+          sim,
+          st,
+          cx: mapX(displayX),
+          cy: mapY(st.lane),
+          isTarget,
+          isTrap,
+          isFocus,
+          isSelected
+        };
+      });
+
+      const visibleStates = simFocusOnly
+        ? states.filter(s => s.isFocus || s.isSelected)
+        : states;
+
+      // 垂直防重疊求解器
+      const minSepX = 36;
+      const minSepY = 24;
+      for (let iter = 0; iter < 3; iter++) {
+        for (let i = 0; i < visibleStates.length; i++) {
+          for (let j = i + 1; j < visibleStates.length; j++) {
+            const a = visibleStates[i];
+            const b = visibleStates[j];
+            const dx = Math.abs(a.cx - b.cx);
+            const dy = a.cy - b.cy;
+            if (dx < minSepX && Math.abs(dy) < minSepY) {
+              const push = (minSepY - Math.abs(dy)) * 0.52;
+              const dir = dy === 0 ? (a.runner.no < b.runner.no ? -1 : 1) : Math.sign(dy);
+              a.cy = Math.max(trackTop + 16, Math.min(trackBottom - 16, a.cy + dir * push));
+              b.cy = Math.max(trackTop + 16, Math.min(trackBottom - 16, b.cy - dir * push));
+            }
+          }
+        }
+      }
+
+      visibleStates.sort(
+        (a, b) =>
+          (a.isFocus ? 1 : 0) - (b.isFocus ? 1 : 0) ||
+          (a.isTarget ? 1 : 0) - (b.isTarget ? 1 : 0) ||
+          (a.isSelected ? 1 : 0) - (b.isSelected ? 1 : 0)
+      );
+
+      renderedHitboxes = [];
+      const placedLabelBoxes = [];
+
+      visibleStates.forEach(({ runner, sim, st, cx, cy, isTarget, isTrap, isFocus, isSelected }) => {
+        const hCol = getHorseColor(runner.no);
+        const alpha = (selectedHorseNo !== null && !isSelected && !isTarget)
+          ? 0.42
+          : (isFocus || isSelected ? 1.0 : 0.90);
+
+        renderedHitboxes.push({ no: runner.no, x: cx, y: cy });
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+
+        // A. 走線軌跡（以馬號專屬顏色繪製半透明虛線）
+        if (simTime > 0.2) {
+          ctx.beginPath();
+          const tStart = Math.max(0, simTime - 7.5);
+          const steps = 14;
+          for (let i = 0; i <= steps; i++) {
+            const tau = tStart + ((simTime - tStart) * i) / steps;
+            const pSt = getRunnerKinematicAt(sim, tau);
+            const pLeaderX = Math.min(...rawStates.map(s => getRunnerKinematicAt(s.sim, tau).x));
+            const pDisplayX = pLeaderX + (pSt.x - pLeaderX) * VISUAL_SPREAD_X;
+            const px = mapX(pDisplayX);
+            const py = mapY(pSt.lane);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = hCol.bg;
+          ctx.globalAlpha = isFocus || isSelected ? 0.65 : 0.25;
+          ctx.lineWidth = isTarget || isSelected ? 2.8 : 1.5;
+          if (!isTarget && !isSelected) ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = alpha;
+        }
+
+        // B. 核心投注馬 / 硬傷警示馬光環
+        if (isTarget || isTrap || isSelected) {
+          ctx.beginPath();
+          ctx.arc(cx - 4, cy, 16, 0, Math.PI * 2);
+          ctx.fillStyle = isTarget ? 'rgba(16, 185, 129, 0.20)' : (isTrap ? 'rgba(244, 63, 94, 0.20)' : 'rgba(56, 189, 248, 0.25)');
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = isTarget ? '#fef08a' : (isTrap ? '#fda4af' : '#38bdf8');
+          if (isTrap) ctx.setLineDash([3, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // C. 繪製原色馬匹 Emoji（不上色，天然左向配合右跑去左）
+        ctx.font = '24px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🐎', cx - 6, cy + 1);
+
+        // D. 僅為馬號加上專屬顏色高對比膠囊（位於馬匹右上方）
+        const numStr = String(runner.no);
+        ctx.font = '900 10.5px sans-serif';
+        const pillW = numStr.length > 1 ? 20 : 16;
+        const pillH = 15;
+        const pillX = cx + 6;
+        const pillY = cy - 12;
+
+        ctx.fillStyle = hCol.bg;
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, pillW, pillH, 4);
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = isTarget ? '#fef08a' : '#ffffff';
+        ctx.stroke();
+
+        ctx.fillStyle = hCol.fg;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(numStr, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+
+        // E. 焦點馬 / 點選馬 / 衝線前 3 名浮動資訊牌（2D 避讓不重疊）
+        const showFloatTag = isSelected || isFocus || (st.finished && sim.sim_rank <= 3);
+        if (showFloatTag) {
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          const tagText = st.finished
+            ? `#${sim.sim_rank} ${runner.name}`
+            : `${runner.name} ${st.kmh.toFixed(1)}km/h`;
+          ctx.font = '700 10.5px sans-serif';
+          const tw = ctx.measureText(tagText).width;
+          const boxWidth = tw + 10;
+          const boxHeight = 16;
+
+          const candidates = [
+            { x: cx + 28, y: cy - 5 },
+            { x: cx + 28, y: cy + 12 },
+            { x: cx - 10, y: cy - 22 },
+            { x: cx - 10, y: cy + 24 },
+            { x: cx - boxWidth - 20, y: cy - 5 },
+            { x: cx - boxWidth - 20, y: cy + 12 }
+          ];
+
+          let chosen = null;
+          for (const cand of candidates) {
+            const clampedX = Math.max(6, Math.min(W - boxWidth - 6, cand.x));
+            const clampedY = Math.max(trackTop + 14, Math.min(trackBottom - 4, cand.y));
+            const box = { x1: clampedX - 3, y1: clampedY - 12, x2: clampedX + boxWidth, y2: clampedY + 4 };
+            const hit = placedLabelBoxes.some(
+              b => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+            );
+            if (!hit) {
+              chosen = { x: clampedX, y: clampedY, box };
+              break;
+            }
+          }
+
+          if (chosen) {
+            placedLabelBoxes.push(chosen.box);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+            ctx.beginPath();
+            ctx.roundRect(chosen.x - 3, chosen.y - 12, boxWidth, boxHeight, 4);
+            ctx.fill();
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = hCol.bg;
+            ctx.stroke();
+
+            ctx.fillStyle = isTarget ? '#6ee7b7' : (isTrap ? '#fda4af' : '#f8fafc');
+            ctx.fillText(tagText, chosen.x + 2, chosen.y);
+          }
+        }
+
+        ctx.restore();
+      });
+    }
+
     function renderRunnerRowsHtml(race) {
-      let list = race.runners;
+      const pairs = ensureRaceSimData(race);
+      const simByNo = {};
+      pairs.forEach(p => { simByNo[p.runner.no] = p.sim; });
+
+      let list = [...race.runners];
       if (onlyFocusRunners) list = list.filter(h => h.role_tag !== '一般');
       if (searchQuery) {
         list = list.filter(h =>
@@ -449,7 +1421,15 @@
         );
       }
 
+      // 支援按馬號（預設）或按 AI 勝出機率排名排序
+      if (runnerSortBy === 'prob') {
+        list.sort((a, b) => (a.ai_win_rank || 99) - (b.ai_win_rank || 99) || a.no - b.no);
+      } else {
+        list.sort((a, b) => a.no - b.no);
+      }
+
       return list.map(h => {
+        const hCol = getHorseColor(h.no);
         const isFocus = h.role_tag !== '一般';
         const winCls = h.win && h.win <= 4.0 ? 'odds-hot' : (h.win && h.win <= 15.0 ? 'odds-mid' : '');
         const winTxt = h.win ? `${h.win.toFixed(1)}` : '-';
@@ -457,12 +1437,31 @@
         const trialBadge = h.jockey_trial === '是' ? ' · <strong>親試</strong>' : '';
         const vetHtml = h.vet_note ? `<div style="color:#be123c;font-size:0.78rem;margin-top:3px;">⚕️ ${h.vet_note}</div>` : '';
         const noteHtml = h.role_note ? `<div style="font-size:0.8rem;color:var(--text);margin-top:4px;font-weight:500;">${h.role_note}</div>` : '';
+        const sim = simByNo[h.no];
+        const simHtml = sim
+          ? `<div style="font-weight:700;color:var(--accent);font-size:0.8rem;">模擬第 ${sim.sim_rank} (${sim.margin_lengths === 0 ? '勝出' : '+' + sim.margin_lengths + 'L'})</div>
+             <div style="font-size:0.76rem;color:var(--text-muted);">${sim.tactic_note}</div>
+             <div style="font-size:0.74rem;color:var(--text-subtle);">末段 ${sim.v1_kmh}→${sim.v2_kmh} km/h</div>`
+          : '-';
+
+        const aiRank = h.ai_win_rank || (sim ? sim.sim_rank : '-');
+        const aiProb = typeof h.ai_win_prob === 'number' ? h.ai_win_prob : null;
+        const probBarW = aiProb !== null ? Math.min(100, Math.round(aiProb * 2.5)) : 0;
+        const rankColor = aiRank === 1 ? '#059669' : (aiRank <= 3 ? 'var(--accent)' : 'var(--text-muted)');
 
         return `
           <tr class="${isFocus ? 'row-focus' : ''}">
             <td class="sticky-col">
-              <div>${h.no}. ${h.name} <span style="font-weight:400;color:var(--text-subtle);font-size:0.76rem;">(${h.brand})</span></div>
-              <div style="font-weight:400;font-size:0.75rem;color:var(--text-subtle);">${h.import_type} ${h.rating ? '· ' + h.rating + '分' : ''}</div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:5px;background:${hCol.bg};color:${hCol.fg};font-size:0.78rem;font-weight:900;">${h.no}</span>
+                <span>${h.name}</span>
+                <span style="font-weight:400;color:var(--text-subtle);font-size:0.76rem;">(${h.brand})</span>
+              </div>
+              <div style="font-weight:400;font-size:0.75rem;color:var(--text-subtle);margin-top:2px;">${h.import_type} ${h.rating ? '· ' + h.rating + '分' : ''}</div>
+            </td>
+            <td style="white-space:nowrap;">
+              <div style="font-weight:800;color:${rankColor};font-size:0.88rem;">#${aiRank}${aiProb !== null ? ` (${aiProb}%)` : ''}</div>
+              ${aiProb !== null ? `<div class="prob-bar-bg"><div class="prob-bar-fill" style="width:${probBarW}%;background:${rankColor};"></div></div>` : ''}
             </td>
             <td style="white-space:nowrap;">
               <div><strong>${h.draw}檔</strong> · ${h.weight}磅</div>
@@ -477,7 +1476,8 @@
               <span class="role-badge ${getRoleClass(h.role_tag)}">${h.role_tag}</span>
               ${noteHtml}
             </td>
-            <td style="color:var(--text-muted);font-size:0.82rem;max-width:360px;">
+            <td style="min-width:165px;">${simHtml}</td>
+            <td style="color:var(--text-muted);font-size:0.82rem;max-width:320px;">
               <div>${h.form}</div>
               ${vetHtml}
             </td>
@@ -495,6 +1495,40 @@
     function renderMainRace() {
       const race = RACE_DATA.races.find(r => r.race_no === currentRaceNo) || RACE_DATA.races[0];
       const copyText = `第${race.race_no}場 (${race.distance}m ${race.race_class}) | ${race.bet_mode}：${race.bet_combo}`;
+
+      const simPairs = ensureRaceSimData(race);
+      const top4Sim = [...simPairs].sort((a, b) => a.sim.sim_rank - b.sim.sim_rank).slice(0, 4);
+      const medals = ['🥇 模擬第 1', '🥈 模擬第 2', '🥉 模擬第 3', '4️⃣ 模擬第 4'];
+      const podiumHtml = top4Sim.map((item, idx) => {
+        const isPick = isBetTargetHorse(race, item.runner.no);
+        const hCol = getHorseColor(item.runner.no);
+        const marginTxt = idx === 0 ? `${item.sim.t_finish.toFixed(2)}s` : `+${item.sim.margin_lengths}L`;
+        const probTxt = item.runner.ai_win_prob ? ` · 勝率 ${item.runner.ai_win_prob}%` : '';
+        return `
+          <div class="podium-item ${isPick ? 'is-pick' : ''}">
+            <div class="podium-top">
+              <span style="display:flex;align-items:center;gap:5px;">
+                <span>${medals[idx]}：</span>
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:4px;background:${hCol.bg};color:${hCol.fg};font-size:0.74rem;font-weight:900;">${item.runner.no}</span>
+                <span>${item.runner.name}</span>
+              </span>
+              <span>${marginTxt}</span>
+            </div>
+            <div class="podium-sub">${item.sim.tactic_note}${probTxt}</div>
+          </div>
+        `;
+      }).join('');
+
+      const rosterHtml = race.runners.map(r => {
+        const hCol = getHorseColor(r.no);
+        const selCls = selectedHorseNo === r.no ? 'is-selected' : '';
+        return `
+          <button class="roster-chip ${selCls}" data-hno="${r.no}" onclick="selectSimHorse(${r.no})" title="點擊鎖定／高亮此駒走線">
+            <span class="roster-swatch" style="background:${hCol.bg};"></span>
+            <span>${r.no} ${r.name}</span>
+          </button>
+        `;
+      }).join('');
 
       const qinHtml = (race.qin_top || []).map(item => {
         const val = parseFloat(item.split(':')[1]);
@@ -527,8 +1561,8 @@
           <div class="ticket-box">
             <div>
               <div class="ticket-label">建議投注陣式與組合</div>
-              <div class="ticket-mode">${race.bet_mode}</div>
-              <div class="ticket-combo">${race.bet_combo}</div>
+              <div class="ticket-mode-badge">🎫 ${race.bet_mode}</div>
+              ${renderBetTicketVisual(race)}
               <button class="copy-btn" id="copyTicketBtn" onclick="copyTicket('${copyText.replace(/'/g, "\\'")}', 'copyTicketBtn')">📋 複製投注指令</button>
             </div>
             <div>
@@ -538,6 +1572,41 @@
               <div class="math-item"><strong>🔥 資金異動：</strong>${race.steam_alert}</div>
             </div>
           </div>
+        </section>
+
+        <section class="sim-card">
+          <div class="card-title">
+            <span>🎬 最後 400 米至終點（右跑去左 ◀｜內欄在上方）Gemini 推演同步模擬</span>
+            <span class="db-meta">${isShaTin1000m(race) ? '沙田 1000m 直路特例：看台外欄（下方）為黃金通道' : '香港直路視角：400m（右）→ 終點（左）｜1疊內欄在上方'}</span>
+          </div>
+          ${race.status === 'PASS' ? `<div style="background:var(--pass-bg);border:1px solid var(--pass-border);color:var(--pass-text);padding:7px 12px;border-radius:8px;font-size:0.8rem;font-weight:700;margin-bottom:10px;">⚠️ 本場判定為 PASS 觀望局（資訊黑盒或極端壓盤）：動畫依 Gemini 勝率推演呈現，僅供跑線參考，嚴守 0 注觀望。</div>` : ''}
+
+          <div class="sim-toolbar">
+            <div class="sim-btns">
+              <button class="btn-ghost" id="simPlayBtn" onclick="toggleSimPlay()">❚❚ 暫停</button>
+              <button class="btn-ghost" onclick="replaySim()">↺ 重播</button>
+              <button class="btn-ghost" id="simSpeedBtn" onclick="toggleSimSpeed()">⚡ 1.0x 常速</button>
+              <button class="btn-ghost ${simFocusOnly ? 'active-toggle' : ''}" id="simFocusBtn" onclick="toggleSimFocusFilter()">
+                ${simFocusOnly ? '👁️ 顯示全場馬匹' : '🎯 僅看焦點馬軌跡'}
+              </button>
+            </div>
+            <div class="sim-scrubber">
+              <input type="range" id="simRangeSlider" min="0" max="${simMaxTime}" step="0.1" value="0" oninput="scrubSimTime(this.value)" />
+              <span class="sim-time-readout" id="simTimeReadout">⏱️ 0.0s ｜ 領放馬距終點：400m</span>
+            </div>
+          </div>
+
+          <div class="canvas-shell">
+            <canvas id="raceSimCanvas"></canvas>
+          </div>
+
+          <div class="sim-roster">${rosterHtml}</div>
+
+          <div class="sim-legend">
+            <span>🐎 原色馬匹圖示＋專屬彩色馬號（前後間距已視覺放大 2.25x 便於分辨；點擊馬名膠囊或畫布馬匹可單獨高亮軌跡）</span>
+          </div>
+
+          <div class="sim-podium">${podiumHtml}</div>
         </section>
 
         <section class="analysis-grid">
@@ -579,10 +1648,12 @@
 
         <section class="card">
           <div class="card-title">
-            <span>🐎 出賽馬匹幾何空間與往績對照表</span>
+            <span>🐎 出賽馬匹幾何空間、AI 勝率排名與往績對照表</span>
             <div class="table-controls">
               <input type="text" class="search-input" placeholder="搜尋馬號 / 馬名 / 騎師..." value="${searchQuery}" oninput="updateSearch(this.value)" />
-              <button class="btn-ghost" onclick="toggleFocusOnly()">
+              <button class="btn-ghost ${runnerSortBy === 'no' ? 'active-toggle' : ''}" id="sortNoBtn" onclick="setRunnerSort('no')">🔢 按馬號</button>
+              <button class="btn-ghost ${runnerSortBy === 'prob' ? 'active-toggle' : ''}" id="sortProbBtn" onclick="setRunnerSort('prob')">🏆 按勝出機率</button>
+              <button class="btn-ghost ${onlyFocusRunners ? 'active-toggle' : ''}" onclick="toggleFocusOnly()">
                 ${onlyFocusRunners ? '顯示全部馬匹' : '🎯 僅看焦點馬'}
               </button>
             </div>
@@ -592,9 +1663,11 @@
               <thead>
                 <tr>
                   <th class="sticky-col">馬號・馬名</th>
+                  <th>AI 勝率排名</th>
                   <th>實質檔/磅/騎/配備</th>
                   <th>獨贏 / 位置</th>
                   <th>定位與空間簡評</th>
+                  <th>400m 直路推演</th>
                   <th>關鍵往績(掛牌/步速/*場次)與基本面</th>
                 </tr>
               </thead>
@@ -605,6 +1678,8 @@
           </div>
         </section>
       `;
+
+      initRaceSimulation(race);
     }
 
     loadDashboardData();
