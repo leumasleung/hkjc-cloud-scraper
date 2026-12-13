@@ -42,6 +42,10 @@ permissions:
   contents: write
   id-token: write
 
+concurrency:
+  group: hkjc-auto-sync
+  cancel-in-progress: false
+
 jobs:
   scrape-hkjc:
     runs-on: ubuntu-latest
@@ -107,10 +111,12 @@ jobs:
         run: |
           git config user.name "hkjc-bot"
           git config user.email "hkjc-bot@users.noreply.github.com"
+          git fetch origin main
+          git reset --soft origin/main
           git add dashboard_data.json
           if ! git diff --staged --quiet; then
             git commit -m "chore: sync dashboard_data.json from Google Sheets ($(date -u +'%Y-%m-%d %H:%M UTC'))"
-            git push
+            git push origin main
           else
             echo "dashboard_data.json 無變更，略過推送。"
           fi
