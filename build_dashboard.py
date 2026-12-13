@@ -27,7 +27,7 @@ def safe_int(val, default=""):
 def safe_float(val, default=None):
     s = str(val or "").strip().replace("%", "")
     try:
-        return float(s)
+        return float(s) if s else default
     except ValueError:
         return default
 
@@ -67,11 +67,7 @@ def sheet_to_records(ss, title: str) -> list:
         for row in vals[1:]:
             if not any(str(c).strip() for c in row):
                 continue
-            rec = {
-                headers[i].strip(): (row[i].strip() if i < len(row) else "")
-                for i in range(len(headers))
-                if headers[i].strip()
-            }
+            rec = {headers[i].strip(): (row[i].strip() if i < len(row) else "") for i in range(len(headers)) if headers[i].strip()}
             records.append(rec)
         return records
     except Exception as e:
@@ -114,7 +110,10 @@ def parse_win_prob_ranks(raw_str: str) -> dict:
 
 
 def parse_gemini_sim_400m(raw_str: str) -> dict:
-    """解析 Gemini 寫入之 R 欄：'馬號:400m馬位:400m疊:終點疊:末400秒:衝線名次:馬位差:跑線簡評'"""
+    """
+    解析 Gemini 寫入之 R 欄：
+    '馬號:400m馬位:400m疊:終點疊:末400秒:衝線名次:馬位差:跑線簡評'
+    """
     result = {}
     if not raw_str:
         return result
@@ -156,7 +155,6 @@ def parse_gemini_sim_400m(raw_str: str) -> dict:
                     "margin_lengths": round(margin_l, 2),
                     "tactic_note": tactic
                 }
-
     # 依 sim_rank 校準衝線時間單調遞增，確保視覺衝線次序與 Gemini 預測名次 100% 一致
     if result:
         ordered = sorted(result.values(), key=lambda s: (s["sim_rank"], s["margin_lengths"]))
@@ -168,8 +166,8 @@ def parse_gemini_sim_400m(raw_str: str) -> dict:
             else:
                 target_t = base_win_t + (s["margin_lengths"] * 2.4) / base_v2_mps
                 s["t_finish"] = round(max(ordered[idx - 1]["t_finish"] + 0.03, target_t), 2)
-            if s["t_200m"] >= s["t_finish"] - 5.0:
-                s["t_200m"] = round(s["t_finish"] * 0.5, 2)
+                if s["t_200m"] >= s["t_finish"] - 5.0:
+                    s["t_200m"] = round(s["t_finish"] * 0.5, 2)
     return result
 
 
@@ -213,19 +211,148 @@ def get_std_final_400(std_rows: list, course_code: str, dist: int, r_class: str)
     is_awt = "AWT" in course_code or "泥" in course_code
     is_hv = "HV" in course_code
     for row in std_rows:
-        r_dist = safe_int(row.get("途程"), 0)
-        r_cls = row.get("班次", "").strip()
-        track = row.get("馬場跑道", "")
-        track_match = (
-            (is_awt and "全天候" in track)
-            or (is_hv and not is_awt and "跑馬地" in track)
-            or (not is_hv and not is_awt and "沙田草地" in track)
-        )
-        if track_match and r_dist == dist and r_cls == r_class:
-            val = safe_float(row.get("標準末400秒數"), None)
-            if val is not None:
-                return val
-    return 22.8
+        try:
+            r_dist = safe_int(row.get("途程"), 0)
+            r_cls = row.get("班次", "").strip()
+            track = row.get("馬場跑道", "")
+            track_match = (
+                (is_awt and "全天候" in track)
+                or (is_hv and not is_awt and "跑馬地" in track)
+                or (not is_hv and not is_awt and "沙田草地" in track)
+            )
+            if track_match and r_dist == dist and r_cls == r_class:
+                s400 = safe_float(row.get("標準末400秒數"))
+                if s400 and 20.0 <= s400 <= 27.0:
+                    return s400
+        except Exception:
+            continue
+
+    base_map = {1000: 22.55, 1200: 22.75, 1400: 22.90, 1600: 23.15, 1650: 23.25, 1800: 23.40, 2000: 23.60, 2200: 23.75, 2400: 23.90}
+    base = base_map.get(dist, 23.00)
+    if is_awt:
+        base += 0.35
+    if any(k in r_class for k in ("一級賽", "二級賽", "三級賽", "G1", "G2", "G3", "第一班")):
+        base -= 0.30
+    elif "第五班" in r_class:
+        base += 0.25
+    return round(base, 2)
+
+
+def parse_wind_speed(wind_str: str) -> float:
+    nums = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*km/h", str(wind_str or ""), flags=re.I)]
+    return nums[0] if nums else 15.0
+
+
+def fallback_simulate_and_rank(
+    r_cards: list,
+    runs_by_hid: dict,
+    trials_by_hid: dict,
+    focus_map: dict,
+    win_map: dict,
+    dist: int,
+    course_code: str,
+    pace_tag: str,
+    std_400: float,
+    wind_kmh: float,
+    going: str
+):
+    """當 Gemini 尚未填寫 Q/R 欄時的備援計算（與 Gemini 定位與市場賠率對齊）"""
+    is_fast_pace = any(k in str(pace_tag) for k in ("偏快", "互燒", "快步速", "消耗"))
+    is_slow_pace = any(k in str(pace_tag) for k in ("偏慢", "慢步速", "單頭", "踱步"))
+    is_awt = "AWT" in course_code or "泥" in course_code
+    is_hv = "HV" in course_code
+    is_st_1000 = (not is_awt) and (not is_hv) and (dist == 1000)
+
+    raw_runners = []
+    for rc in r_cards:
+        hno = str(rc.get("馬號", "")).strip()
+        hid = rc.get("horse_id", "")
+        h_runs = runs_by_hid.get(hid, [])
+        h_trials = trials_by_hid.get(hid, [])
+        draw = safe_int(rc.get("實質檔位"), 7)
+        if not isinstance(draw, int):
+            draw = 7
+        gear = str(rc.get("配備", "") or "")
+        jockey_trial = str(rc.get("騎師親試", "")).strip()
+        role_tag, _ = focus_map.get(hno, ("一般", ""))
+        win_odds = safe_float(win_map.get(hno), 20.0)
+        is_unraced = len(h_runs) == 0
+
+        # 400m 排位
+        c400 = 5.5 + (draw - 1) * 0.42 if is_unraced else 3.5 + (draw - 1) * 0.40
+        for run in h_runs[:1]:
+            toks = [int(x) for x in str(run.get("沿途走位", "")).split() if x.isdigit()]
+            if toks:
+                c400 = toks[-2] if len(toks) >= 2 else toks[0]
+        if any(g in gear for g in ("B1", "CP1")):
+            c400 -= 1.4
+
+        # 勝率分數（結合賠率隱含勝率與 AI 定位）
+        implied = 1.0 / max(1.2, win_odds)
+        mult = 1.0
+        if any(k in role_tag for k in ("核心", "包廂", "配備變", "降班", "精銳")):
+            mult = 1.25
+        elif any(k in role_tag for k in ("雙重硬傷", "外疊警示", "外檔硬傷", "重創")):
+            mult = 0.72
+        elif is_unraced:
+            mult = 0.75
+        raw_runners.append({
+            "hno": hno, "draw": draw, "c400": c400, "is_unraced": is_unraced,
+            "role_tag": role_tag, "score": implied * mult
+        })
+
+    total_score = sum(x["score"] for x in raw_runners) or 1.0
+    for x in raw_runners:
+        x["ai_win_prob"] = round((x["score"] / total_score) * 100.0, 1)
+
+    prob_ranked = sorted(raw_runners, key=lambda x: (-x["ai_win_prob"], int(x["hno"])))
+    prob_map = {}
+    for idx, x in enumerate(prob_ranked, start=1):
+        prob_map[x["hno"]] = {"ai_win_rank": idx, "ai_win_prob": x["ai_win_prob"]}
+
+    # 依 ai_win_rank 反推 400m→終點視覺模擬，確保兩者 100% 一致
+    pace_sorted = sorted(raw_runners, key=lambda x: (x["c400"], x["draw"]))
+    sim_map = {}
+    for idx, x in enumerate(pace_sorted):
+        pos_l = round(idx * (0.95 if is_fast_pace else 0.80), 2)
+        d = x["draw"]
+        if is_st_1000:
+            lane_400, lane_fin = (6.5, 6.8) if d >= 10 else ((4.5, 5.9) if d >= 6 else (1.6, 3.8))
+            tactic = f"{d}檔下方外欄衝刺" if d >= 10 else f"{d}檔靠向外欄"
+        elif pos_l <= 1.5:
+            lane_400, lane_fin = (1.0, 1.1) if d <= 6 else (1.8, 1.8)
+            tactic = "貼上方內欄領放" if d <= 6 else "外檔切入跟領"
+        elif pos_l <= 4.5:
+            lane_400, lane_fin = (1.2, 2.3) if d <= 4 else ((2.4, 3.2) if d <= 8 else (3.6, 4.6))
+            tactic = f"{d}檔包廂移出望空" if d <= 4 else ("中疊跟前衝刺" if d <= 8 else f"{d}檔外疊蝕位")
+        else:
+            lane_400, lane_fin = (1.5, 4.0) if d <= 4 else ((2.6, 4.8) if d <= 9 else (3.8, 6.2))
+            tactic = "直路拉出外疊衝刺"
+
+        rank = prob_map[x["hno"]]["ai_win_rank"]
+        margin_l = 0.0 if rank == 1 else round((rank - 1) * 0.72, 2)
+        t_fin = round(std_400 + margin_l * 0.14, 2)
+        x0 = round(400.0 + pos_l * 2.4, 2)
+        t_200 = round(t_fin * ((x0 - 200.0) / x0), 2)
+        v1 = round(((x0 - 200.0) / max(1.0, t_200)) * 3.6, 1)
+        v2 = round((200.0 / max(1.0, t_fin - t_200)) * 3.6, 1)
+        sim_map[x["hno"]] = {
+            "hno": x["hno"],
+            "source": "fallback_aligned",
+            "pos_400m_lengths": pos_l,
+            "x0": x0,
+            "lane_400": lane_400,
+            "lane_200": round((lane_400 + lane_fin) * 0.5, 2),
+            "lane_finish": lane_fin,
+            "v1_kmh": v1,
+            "v2_kmh": v2,
+            "t_200m": t_200,
+            "t_finish": t_fin,
+            "sim_rank": rank,
+            "margin_lengths": margin_l,
+            "tactic_note": tactic
+        }
+    return prob_map, sim_map
 
 
 def main():
@@ -235,15 +362,15 @@ def main():
         print("《當日排位與晨操》尚無資料，跳過產出 dashboard_data.json。")
         return
 
-    target_date = card_rows[0]["賽日"].strip()
+    target_date = card_rows[0].get("賽日", "").strip()
     today_cards = [r for r in card_rows if r.get("賽日", "").strip() == target_date]
 
     horse_rows = {r["horse_id"]: r for r in sheet_to_records(ss, "馬匹檔案") if r.get("horse_id")}
     all_runs = sheet_to_records(ss, "歷季賽績庫")
     all_trials = sheet_to_records(ss, "試閘明細庫")
+    std_rows = sheet_to_records(ss, "跑道標準與紀錄時間")
     weather_rows = [r for r in sheet_to_records(ss, "天氣與跑道監測") if r.get("賽日", "").strip() == target_date]
     odds_rows = [r for r in sheet_to_records(ss, "賠率走勢與彩池快照") if r.get("賽日", "").strip() == target_date]
-    std_rows = sheet_to_records(ss, "跑道標準與紀錄時間")
     ai_rows = [r for r in sheet_to_records(ss, AI_SHEET_TITLE) if r.get("賽日", "").strip() == target_date]
 
     runs_by_hid = {}
@@ -262,7 +389,7 @@ def main():
     for o in odds_rows:
         try:
             rno = int(o["場次"])
-            if rno not in latest_odds_by_race:
+            if rno not in latest_odds_by_race or o.get("擷取時間(HKT)", "") > latest_odds_by_race[rno].get("擷取時間(HKT)", ""):
                 latest_odds_by_race[rno] = o
         except (ValueError, KeyError):
             continue
@@ -277,29 +404,35 @@ def main():
             continue
 
     w_latest = weather_rows[0] if weather_rows else {}
+    wind_str = w_latest.get("直路風向風速", "--")
+    wind_kmh = parse_wind_speed(wind_str)
+    going_str = w_latest.get("草地掛牌", "--")
+
     course_code = today_cards[0].get("馬場欄位", "ST").split()[0]
     venue_cn = "跑馬地" if "HV" in course_code else "沙田"
 
-    race_nos = sorted({int(r["場次"]) for r in today_cards if str(r.get("場次", "")).isdigit()})
+    race_nos = sorted({int(r["場次"]) for r in today_cards if str(r.get("場次", "")).strip().isdigit()})
     races_output = []
     latest_ai_time = ""
 
     for rno in race_nos:
         r_cards = sorted(
-            [r for r in today_cards if int(r["場次"]) == rno],
-            key=lambda x: int(x["馬號"])
+            [r for r in today_cards if safe_int(r.get("場次")) == rno],
+            key=lambda x: safe_int(x.get("馬號"), 99)
         )
-        dist = int(r_cards[0]["途程"])
-        r_class = r_cards[0]["班次"]
-        course_label = r_cards[0]["馬場欄位"]
+        if not r_cards:
+            continue
+        dist = safe_int(r_cards[0].get("途程"), 0)
+        r_class = r_cards[0].get("班次", "")
+        course_label = r_cards[0].get("馬場欄位", "")
         o_row = latest_odds_by_race.get(rno, {})
         a_row = ai_by_race.get(rno, {})
 
         if a_row.get("更新時間(HKT)", "") > latest_ai_time:
             latest_ai_time = a_row.get("更新時間(HKT)", "")
 
-        win_map = dict(x.split(":") for x in str(o_row.get("獨贏賠率(WIN)", "")).split(" | ") if ":" in x)
-        pla_map = dict(x.split(":") for x in str(o_row.get("位置賠率(PLA)", "")).split(" | ") if ":" in x)
+        win_map = dict(x.split(":", 1) for x in str(o_row.get("獨贏賠率(WIN)", "")).split(" | ") if ":" in x)
+        pla_map = dict(x.split(":", 1) for x in str(o_row.get("位置賠率(PLA)", "")).split(" | ") if ":" in x)
         qin_top = [x for x in str(o_row.get("連贏熱門前15(QIN)", "")).split(" | ") if ":" in x][:10]
         qpl_top = [x for x in str(o_row.get("位置Q熱門前15(QPL)", "")).split(" | ") if ":" in x][:10]
 
@@ -308,10 +441,6 @@ def main():
             raw_status = "PASS"
 
         focus_map = parse_focus_horses(a_row.get("焦點馬定位明細", ""))
-        win_prob_map = parse_win_prob_ranks(a_row.get("AI勝率排名明細", ""))
-        sim_400_map = parse_gemini_sim_400m(a_row.get("最後400米走位推演", ""))
-        std_final_400 = get_std_final_400(std_rows, course_label, dist, r_class)
-
         da1, da2 = parse_devils_advocate(a_row.get("魔鬼代言人自檢", ""))
         reasons_raw = a_row.get("核心推演理據", "")
         reasons_list = (
@@ -319,17 +448,34 @@ def main():
             if reasons_raw else ["尚未執行 Gemini 排程分析，請等待定時任務或手動於 Gemini 執行一次分析寫入《AI場次分析建議》。"]
         )
 
+        pace_tag = a_row.get("步速預判標籤") or f"{dist}m · 待分析"
+        bet_combo = a_row.get("建議投注組合") or "待 Gemini 排程任務寫入組合"
+        std_400 = get_std_final_400(std_rows, course_label, dist, r_class)
+
+        # 優先直接讀取 Gemini 寫入的 Q 欄（AI勝率排名明細）與 R 欄（最後400米走位推演）
+        gemini_prob_map = parse_win_prob_ranks(a_row.get("AI勝率排名明細", ""))
+        gemini_sim_map = parse_gemini_sim_400m(a_row.get("最後400米走位推演", ""))
+
+        fb_prob_map, fb_sim_map = fallback_simulate_and_rank(
+            r_cards=r_cards, runs_by_hid=runs_by_hid, trials_by_hid=trials_by_hid,
+            focus_map=focus_map, win_map=win_map, dist=dist, course_code=course_label,
+            pace_tag=pace_tag, std_400=std_400, wind_kmh=wind_kmh, going=going_str
+        )
+
+        final_prob_map = {**fb_prob_map, **gemini_prob_map}
+        final_sim_map = {**fb_sim_map, **gemini_sim_map}
+
         runners_ui = []
         for rc in r_cards:
-            hno = str(rc["馬號"])
-            hid = rc["horse_id"]
+            hno = str(rc.get("馬號", "")).strip()
+            hid = rc.get("horse_id", "")
             hprof = horse_rows.get(hid, {})
             imp = hprof.get("進口類別(PP/PPG)", "")
             role_tag, role_note = focus_map.get(hno, ("一般", ""))
-            wp_info = win_prob_map.get(hno, {})
+            p_info = final_prob_map.get(hno, {})
 
             runners_ui.append({
-                "no": int(hno),
+                "no": safe_int(hno, 0),
                 "brand": rc.get("烙號", ""),
                 "name": rc.get("馬名", ""),
                 "import_type": imp,
@@ -342,13 +488,14 @@ def main():
                 "jockey_trial": rc.get("騎師親試", ""),
                 "fast_work": safe_int(rc.get("晨操14日快操"), 0),
                 "vet_note": rc.get("獸醫摘要", ""),
-                "win": float(win_map[hno]) if hno in win_map else None,
-                "pla": float(pla_map[hno]) if hno in pla_map else None,
-                "ai_win_rank": wp_info.get("ai_win_rank"),
-                "ai_win_prob": wp_info.get("ai_win_prob"),
+                "win": safe_float(win_map.get(hno)),
+                "pla": safe_float(pla_map.get(hno)),
                 "form": format_runner_form(runs_by_hid.get(hid, []), trials_by_hid.get(hid, []), imp, rc.get("同場同程戰績", "")),
                 "role_tag": role_tag,
-                "role_note": role_note
+                "role_note": role_note,
+                "ai_win_rank": p_info.get("ai_win_rank"),
+                "ai_win_prob": p_info.get("ai_win_prob"),
+                "sim_400m": final_sim_map.get(hno)
             })
 
         races_output.append({
@@ -356,18 +503,18 @@ def main():
             "course": course_label,
             "distance": dist,
             "race_class": r_class,
+            "std_final_400": std_400,
             "runners_count": len(runners_ui),
-            "std_final_400": std_final_400,
             "top3_win": o_row.get("前3熱門(獨贏)", "尚未開盤"),
             "steam_alert": o_row.get("熱門變動與落飛提示", "基準快照"),
             "odds_url": o_row.get("來源URL", f"https://bet.hkjc.com/ch/racing/wpq/{target_date.replace('/', '-')}/{course_code}/{rno}"),
             "status": raw_status,
             "status_label": a_row.get("判定標籤") or ("⏳ 待 Gemini 排程寫入分析" if not a_row else "🔴 維持 PASS 觀望"),
-            "pace_tag": a_row.get("步速預判標籤") or f"{dist}m · 待分析",
+            "pace_tag": pace_tag,
             "geometry_tag": a_row.get("場地幾何標籤") or course_label,
             "script_tag": a_row.get("觸發劇本") or "預設 PASS 觀望中",
             "bet_mode": a_row.get("建議投注陣式") or "完全忍手不下注 (PASS)",
-            "bet_combo": a_row.get("建議投注組合") or "待 Gemini 排程任務寫入組合",
+            "bet_combo": bet_combo,
             "pool_math": a_row.get("彩池數學與實賠檢核") or "待寫入 Q/PQ 實賠底線檢核",
             "pq_switch": a_row.get("動態PQ開關") or "關閉",
             "reasons": reasons_list,
@@ -375,7 +522,6 @@ def main():
             "da_upset_risk": da2,
             "qin_top": qin_top,
             "qpl_top": qpl_top,
-            "sim_400m": sim_400_map,
             "runners": runners_ui
         })
 
@@ -386,8 +532,9 @@ def main():
             "race_date": target_date,
             "venue_label": f"{venue_cn}賽事 · 賽事深度分析師 v6.1 雲端版",
             "rail": w_latest.get("跑道及天氣備註", course_label).split("｜")[0].replace("賽道:", ""),
-            "going": w_latest.get("草地掛牌", "--"),
-            "wind": w_latest.get("直路風向風速", "--"),
+            "going": going_str,
+            "wind": wind_str,
+            "wind_kmh": wind_kmh,
             "wind_grade": w_latest.get("風力強度分級", "微風"),
             "weather_summary": w_latest.get("降雨量與天氣", "--"),
             "updated_at": ai_badge_txt,
@@ -399,7 +546,7 @@ def main():
     with open("dashboard_data.json", "w", encoding="utf-8") as f:
         json.dump(dashboard_payload, f, ensure_ascii=False, indent=2)
 
-    print(f"dashboard_data.json 更新完成：共 {len(races_output)} 場（含 {len(ai_by_race)} 場 Gemini 分析）。")
+    print(f"dashboard_data.json 更新完成：共 {len(races_output)} 場（含 {len(ai_by_race)} 場 Gemini 分析、AI 勝率排名及同步 400m 走位）。")
 
 
 if __name__ == "__main__":
