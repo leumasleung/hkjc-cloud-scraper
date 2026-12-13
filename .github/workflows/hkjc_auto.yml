@@ -2,14 +2,17 @@ name: HKJC 賽馬資料庫雲端全自動抓取與儀表板更新
 
 on:
   schedule:
-    # 1. 每日三次賽前同步 (HKT 08:15 清晨退出馬 / 14:15 新排位與開盤 / 21:15 晚間補齊)
-    - cron: '15 0,6,13 * * *'
-    # 2. 每日每小時天氣、跑道與賠率監測 (HKT 09:20 - 23:20 僅在賽日頭場前2.5小時至尾場抓取)
-    - cron: '20 1-15 * * *'
-    # 3. 每日兩次把 Gemini 排程分析結果同步至 HTML 網頁 (HKT 11:30 & 15:10，緊隨 Gemini 任務之後)
-    - cron: '30 3 * * *'
-    - cron: '10 7 * * *'
-    # 4. 每日兩次賽後入庫 (HKT 19:45 日賽 / 00:20 夜賽及最終競賽事件報告)
+    # 1. prerace 全庫同步：每日 HKT 08:15、11:15、17:15 (UTC 00:15, 03:15, 09:15)
+    - cron: '15 0,3,9 * * *'
+
+    # 2. 賽日開賽前 2 小時至尾場期間每 30 分鐘更新 build_html（涵蓋日賽 10:30-17:30 與夜賽 17:15-22:45 HKT）
+    - cron: '0,30 2-14 * * *'
+
+    # 3. 賽日開賽前 2 小時至尾場期間每 30 分鐘更新天氣與賠率 (weather)，兼顧非賽日 09:20-23:20 每小時監測
+    - cron: '20,50 2-14 * * *'
+    - cron: '20 1,15 * * *'
+
+    # 4. 每日兩次賽後入庫 (HKT 19:45 日賽 / 00:20 夜賽)
     - cron: '45 11 * * *'
     - cron: '20 16 * * *'
 
@@ -62,21 +65,37 @@ jobs:
       - name: 安裝 Python 依賴套件
         run: pip install -r requirements.txt
 
+      - name: 判定本次排程或手動執行模式
+        id: resolve_mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MODE="${{ github.event.inputs.run_mode }}"
+          elif [ "${{ github.event.schedule }}" = "15 0,3,9 * * *" ]; then
+            MODE="prerace"
+          elif [ "${{ github.event.schedule }}" = "0,30 2-14 * * *" ]; then
+            MODE="build_html"
+          elif [ "${{ github.event.schedule }}" = "20,50 2-14 * * *" ] || [ "${{ github.event.schedule }}" = "20 1,15 * * *" ]; then
+            MODE="weather"
+          elif [ "${{ github.event.schedule }}" = "45 11 * * *" ] || [ "${{ github.event.schedule }}" = "20 16 * * *" ]; then
+            MODE="postrace"
+          else
+            MODE="build_html"
+          fi
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved RUN_MODE: ${MODE}"
+
       - name: 安裝 Chromium 無頭瀏覽器 (僅爬蟲模式需要)
-        if: ${{ github.event.inputs.run_mode != 'build_html' && github.event.schedule != '30 3 * * *' && github.event.schedule != '10 7 * * *' }}
+        if: steps.resolve_mode.outputs.mode != 'build_html'
         run: python -m playwright install chromium --with-deps
 
       - name: 執行雲端自動抓取並寫入 Google Sheets
-        if: ${{ github.event.inputs.run_mode != 'build_html' && github.event.schedule != '30 3 * * *' && github.event.schedule != '10 7 * * *' }}
+        if: steps.resolve_mode.outputs.mode != 'build_html'
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           RACE_DATE: ${{ github.event.inputs.race_date || '' }}
           RACECOURSE: ${{ github.event.inputs.racecourse || '' }}
           FORCE_WEATHER: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-          RUN_MODE: >-
-            ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.run_mode ||
-                (github.event.schedule == '20 1-15 * * *' && 'weather' ||
-                ((github.event.schedule == '45 11 * * *' || github.event.schedule == '20 16 * * *') && 'postrace' || 'prerace')) }}
+          RUN_MODE: ${{ steps.resolve_mode.outputs.mode }}
         run: python scraper.py
 
       - name: 讀取 Google Sheets 產出最新 dashboard_data.json
