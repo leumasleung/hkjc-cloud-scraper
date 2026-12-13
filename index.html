@@ -85,7 +85,37 @@
       gap: 8px;
     }
     .brand-sub { font-size: 0.85rem; color: var(--text-muted); margin-top: 2px; }
-    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .timestamp-cluster {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .ts-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .ts-pill.ts-ai {
+      background: var(--action-bg);
+      border-color: var(--action-border);
+      color: var(--action-text);
+    }
+    .ts-pill.ts-data {
+      background: rgba(2, 132, 199, 0.08);
+      border-color: rgba(2, 132, 199, 0.28);
+      color: var(--accent);
+    }
     .btn-ghost {
       background: var(--surface-alt);
       border: 1px solid var(--border);
@@ -467,6 +497,8 @@
     .table-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 920px; }
     th { background: var(--surface-alt); color: var(--text-muted); font-weight: 700; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th.sortable-th { cursor: pointer; user-select: none; }
+    th.sortable-th:hover { color: var(--accent); }
     td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
     tr:last-child td { border-bottom: none; }
     tr.row-focus { background: rgba(2, 132, 199, 0.04); }
@@ -498,7 +530,7 @@
           <div class="brand-sub" id="venueSubtitle">正在讀取最新雲端分析數據...</div>
         </div>
         <div class="header-actions">
-          <span class="db-meta" id="updatedAt"></span>
+          <div class="timestamp-cluster" id="updatedAtCluster"></div>
           <button class="btn-ghost" onclick="loadDashboardData()">🔄 重新載入</button>
           <button class="btn-ghost" id="themeToggle">🌙 深色模式</button>
         </div>
@@ -602,8 +634,33 @@
     function renderHeader() {
       const m = RACE_DATA.meta;
       document.getElementById('venueSubtitle').textContent = `${m.race_date} · ${m.venue_label}`;
-      document.getElementById('updatedAt').textContent = m.updated_at;
       document.getElementById('dbStats').textContent = m.db_stats;
+
+      // 在 Gemini 推演時間旁同時展示關鍵數據最後更新日期時間
+      const aiLabel = m.updated_at || (m.ai_updated_at ? `Gemini 推演：${m.ai_updated_at}` : 'Gemini 推演：--');
+      const pills = [
+        `<span class="ts-pill ts-ai" title="AI 場次分析建議最後寫入時間">🧠 ${aiLabel}</span>`
+      ];
+
+      if (m.odds_updated_at && m.odds_updated_at !== '--') {
+        pills.push(`<span class="ts-pill ts-data" title="賠率走勢與彩池快照最新擷取時間">💰 賠率快照：${m.odds_updated_at}</span>`);
+      }
+      if (m.weather_updated_at && m.weather_updated_at !== '--') {
+        pills.push(`<span class="ts-pill ts-data" title="天氣與跑道監測最新擷取時間">🌦️ 跑道天氣：${m.weather_updated_at}</span>`);
+      }
+      if (m.card_updated_at && m.card_updated_at !== '--') {
+        pills.push(`<span class="ts-pill" title="當日排位、晨操與馬匹檔案最後同步時間">📋 排位檔案：${m.card_updated_at}</span>`);
+      }
+      if ((!m.odds_updated_at || m.odds_updated_at === '--') && m.key_data_updated_at && m.key_data_updated_at !== '--') {
+        pills.push(`<span class="ts-pill ts-data">📊 關鍵數據更新：${m.key_data_updated_at}</span>`);
+      } else if (!m.odds_updated_at && !m.key_data_updated_at) {
+        pills.push(`<span class="ts-pill ts-data" title="請執行 build_html 同步最新資料庫擷取時間">📊 關鍵數據更新：待 build_html 同步</span>`);
+      }
+      if (m.json_built_at) {
+        pills.push(`<span class="ts-pill" title="GitHub Actions 匯出 dashboard_data.json 時間">🔄 網頁同步：${m.json_built_at}</span>`);
+      }
+
+      document.getElementById('updatedAtCluster').innerHTML = pills.join('');
 
       const isWindWarn = (m.wind_grade || '').includes('強風');
       document.getElementById('telemetryStrip').innerHTML = `
@@ -689,11 +746,15 @@
 
     function setRunnerSort(mode) {
       runnerSortBy = mode;
-      renderRunnerTableBody();
       const btnNo = document.getElementById('sortNoBtn');
       const btnProb = document.getElementById('sortProbBtn');
+      const thNo = document.getElementById('thSortNo');
+      const thProb = document.getElementById('thSortProb');
       if (btnNo) btnNo.classList.toggle('active-toggle', runnerSortBy === 'no');
       if (btnProb) btnProb.classList.toggle('active-toggle', runnerSortBy === 'prob');
+      if (thNo) thNo.textContent = runnerSortBy === 'no' ? '馬號・馬名 ▲' : '馬號・馬名';
+      if (thProb) thProb.textContent = runnerSortBy === 'prob' ? 'AI 勝率排名 ▲' : 'AI 勝率排名';
+      renderRunnerTableBody();
     }
 
     function updateSearch(val) {
@@ -715,17 +776,11 @@
       return !isAwt && !isHv && Number(race.distance) === 1000;
     }
 
-    // =========================================================
-    // 精準馬號提取器：先剝除括號內賠率（如 5.8倍、10.0倍），絕不誤抓賠率小數點後的數字
-    // =========================================================
     function extractCleanHorseNumbers(text, nameByNo) {
-      // 1. 移除括號內所有註解（例如（5.8倍）、(4-9 PQ 實賠 10.0 倍)）
       let cleaned = String(text || '').replace(/[（(][^）)]*[）)]/g, ' ');
-      // 2. 移除任何獨立賠率或比較數字（例如 >=18.0 倍、6.7 倍）
       cleaned = cleaned.replace(/[><=]?\s*\d+(?:\.\d+)?\s*倍/g, ' ');
 
       const nums = [];
-      // 3. 僅匹配緊接「號」或「中文字馬名」的 1–14 整數，且前方不能是數字、小數點或連字號
       const re = /(^|[^0-9.\-])(\d{1,2})\s*(?:號|[\u4e00-\u9fff]{2,5})/g;
       let m;
       while ((m = re.exec(cleaned)) !== null) {
@@ -754,7 +809,6 @@
       const nameByNo = {};
       (race.runners || []).forEach(r => { nameByNo[r.no] = r.name; });
 
-      // 1. PASS 觀望局：只提取分號前的觀察馬
       if (race.status === 'PASS') {
         const obsPart = raw.split(/[；;]/)[0];
         const nums = extractCleanHorseNumbers(obsPart, nameByNo);
@@ -773,7 +827,6 @@
         `;
       }
 
-      // 2. 偵測「3馬複式互串」：逐一列出第 1 注、第 2 注、第 3 注及各自實賠
       if (/互串/.test(raw) || /互串/.test(mode)) {
         const nums = extractCleanHorseNumbers(raw, nameByNo);
         const legOddsMap = {};
@@ -815,7 +868,6 @@
         }
       }
 
-      // 3. 單注或多注獨立組合（以「＋」或「+」分段，例如 2 注 PQ、1 注 Q 或 1–2 注 WIN）
       const defaultType = /PQ|位置\s*Q/i.test(raw + mode)
         ? '位置 Q (PQ)'
         : (/WIN|獨贏/i.test(raw + mode) ? '獨贏 WIN' : '連贏 Q');
@@ -857,18 +909,9 @@
       return `<div class="ticket-combo">${raw}</div>`;
     }
 
-    // =========================================================
-    // 統一 AI 勝率與 400m 走位讀取（直接採用後端/Gemini 推算結果）
-    // =========================================================
     function ensureRaceSimData(race) {
       if (!race || !race.runners) return [];
-      const hasBackendSim = race.runners.every(r => r.sim_400m && typeof r.sim_400m.t_finish === 'number');
-      if (hasBackendSim) {
-        return race.runners.map(r => ({ runner: r, sim: r.sim_400m }));
-      }
 
-      const isST1000 = isShaTin1000m(race);
-      const std400 = race.distance <= 1200 ? 22.75 : (race.distance <= 1600 ? 23.05 : 23.45);
       const scored = race.runners.map(r => {
         const winOdds = Number(r.win) || 20.0;
         const implied = 1 / Math.max(1.2, winOdds);
@@ -879,17 +922,48 @@
         return { runner: r, score: implied * mult };
       });
       const sumS = scored.reduce((a, b) => a + b.score, 0) || 1;
-      const ranked = [...scored].sort((a, b) => b.score - a.score);
-      const rankMap = {};
-      ranked.forEach((it, i) => {
-        rankMap[it.runner.no] = { rank: i + 1, prob: Number(((it.score / sumS) * 100).toFixed(1)) };
+      const byScore = [...scored].sort((a, b) => b.score - a.score || Number(a.runner.no) - Number(b.runner.no));
+      const fallbackRankMap = {};
+      byScore.forEach((it, idx) => {
+        fallbackRankMap[it.runner.no] = {
+          rank: idx + 1,
+          prob: Number(((it.score / sumS) * 100).toFixed(1))
+        };
       });
+
+      const hasBackendSim = race.runners.every(r => r.sim_400m && typeof r.sim_400m.t_finish === 'number');
+      if (hasBackendSim) {
+        return race.runners.map(r => {
+          const validRank = Number(r.ai_win_rank);
+          const validProb = Number(r.ai_win_prob);
+          if (!Number.isFinite(validRank) || validRank <= 0) {
+            r.ai_win_rank = Number(r.sim_400m.sim_rank) || fallbackRankMap[r.no].rank;
+          } else {
+            r.ai_win_rank = validRank;
+          }
+          if (!Number.isFinite(validProb) || validProb <= 0) {
+            r.ai_win_prob = fallbackRankMap[r.no].prob;
+          } else {
+            r.ai_win_prob = validProb;
+          }
+          return { runner: r, sim: r.sim_400m };
+        });
+      }
+
+      const isST1000 = isShaTin1000m(race);
+      const std400 = race.distance <= 1200 ? 22.75 : (race.distance <= 1600 ? 23.05 : 23.45);
 
       return race.runners.map((r, idx) => {
         const d = Number(r.draw) || 7;
-        const rk = rankMap[r.no].rank;
-        r.ai_win_rank = r.ai_win_rank || rk;
-        r.ai_win_prob = r.ai_win_prob || rankMap[r.no].prob;
+        const rk = (Number.isFinite(Number(r.ai_win_rank)) && Number(r.ai_win_rank) > 0)
+          ? Number(r.ai_win_rank)
+          : fallbackRankMap[r.no].rank;
+        const pr = (Number.isFinite(Number(r.ai_win_prob)) && Number(r.ai_win_prob) > 0)
+          ? Number(r.ai_win_prob)
+          : fallbackRankMap[r.no].prob;
+        r.ai_win_rank = rk;
+        r.ai_win_prob = pr;
+
         const posL = Number((idx * 0.8).toFixed(2));
         const lane400 = isST1000 ? (d >= 10 ? 6.5 : 3.5) : (d <= 4 ? 1.2 : (d <= 8 ? 2.5 : 3.8));
         const laneFin = isST1000 ? (d >= 10 ? 6.8 : 5.2) : (d <= 4 ? 2.3 : (d <= 8 ? 3.5 : 5.0));
@@ -1429,6 +1503,20 @@
       const simByNo = {};
       pairs.forEach(p => { simByNo[p.runner.no] = p.sim; });
 
+      const getEffectiveRank = (h) => {
+        const r = Number(h.ai_win_rank);
+        if (Number.isFinite(r) && r > 0) return r;
+        const s = simByNo[h.no];
+        if (s && Number.isFinite(Number(s.sim_rank))) return Number(s.sim_rank);
+        return 999;
+      };
+
+      const getEffectiveProb = (h) => {
+        const p = Number(h.ai_win_prob);
+        if (Number.isFinite(p) && p > 0) return p;
+        return -1;
+      };
+
       let list = [...race.runners];
       if (onlyFocusRunners) list = list.filter(h => h.role_tag !== '一般');
       if (searchQuery) {
@@ -1441,9 +1529,17 @@
       }
 
       if (runnerSortBy === 'prob') {
-        list.sort((a, b) => (a.ai_win_rank || 99) - (b.ai_win_rank || 99) || a.no - b.no);
+        list.sort((a, b) => {
+          const ra = getEffectiveRank(a);
+          const rb = getEffectiveRank(b);
+          if (ra !== rb) return ra - rb;
+          const pa = getEffectiveProb(a);
+          const pb = getEffectiveProb(b);
+          if (pa !== pb) return pb - pa;
+          return Number(a.no) - Number(b.no);
+        });
       } else {
-        list.sort((a, b) => a.no - b.no);
+        list.sort((a, b) => Number(a.no) - Number(b.no));
       }
 
       return list.map(h => {
@@ -1462,9 +1558,9 @@
              <div style="font-size:0.74rem;color:var(--text-subtle);">末段 ${sim.v1_kmh}→${sim.v2_kmh} km/h</div>`
           : '-';
 
-        const aiRank = h.ai_win_rank || (sim ? sim.sim_rank : '-');
-        const aiProb = typeof h.ai_win_prob === 'number' ? h.ai_win_prob : null;
-        const probBarW = aiProb !== null ? Math.min(100, Math.round(aiProb * 2.5)) : 0;
+        const aiRank = getEffectiveRank(h);
+        const aiProb = getEffectiveProb(h);
+        const probBarW = aiProb > 0 ? Math.min(100, Math.round(aiProb * 2.5)) : 0;
         const rankColor = aiRank === 1 ? '#059669' : (aiRank <= 3 ? 'var(--accent)' : 'var(--text-muted)');
 
         return `
@@ -1478,8 +1574,8 @@
               <div style="font-weight:400;font-size:0.75rem;color:var(--text-subtle);margin-top:2px;">${h.import_type} ${h.rating ? '· ' + h.rating + '分' : ''}</div>
             </td>
             <td style="white-space:nowrap;">
-              <div style="font-weight:800;color:${rankColor};font-size:0.88rem;">#${aiRank}${aiProb !== null ? ` (${aiProb}%)` : ''}</div>
-              ${aiProb !== null ? `<div class="prob-bar-bg"><div class="prob-bar-fill" style="width:${probBarW}%;background:${rankColor};"></div></div>` : ''}
+              <div style="font-weight:800;color:${rankColor};font-size:0.88rem;">#${aiRank < 999 ? aiRank : '-'}${aiProb > 0 ? ` (${aiProb}%)` : ''}</div>
+              ${aiProb > 0 ? `<div class="prob-bar-bg"><div class="prob-bar-fill" style="width:${probBarW}%;background:${rankColor};"></div></div>` : ''}
             </td>
             <td style="white-space:nowrap;">
               <div><strong>${h.draw}檔</strong> · ${h.weight}磅</div>
@@ -1680,8 +1776,8 @@
             <table>
               <thead>
                 <tr>
-                  <th class="sticky-col">馬號・馬名</th>
-                  <th>AI 勝率排名</th>
+                  <th class="sticky-col sortable-th" id="thSortNo" onclick="setRunnerSort('no')">${runnerSortBy === 'no' ? '馬號・馬名 ▲' : '馬號・馬名'}</th>
+                  <th class="sortable-th" id="thSortProb" onclick="setRunnerSort('prob')">${runnerSortBy === 'prob' ? 'AI 勝率排名 ▲' : 'AI 勝率排名'}</th>
                   <th>實質檔/磅/騎/配備</th>
                   <th>獨贏 / 位置</th>
                   <th>定位與空間簡評</th>
