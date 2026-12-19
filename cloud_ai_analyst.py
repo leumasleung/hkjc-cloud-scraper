@@ -18,8 +18,15 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import time
 from typing import Any
+
+# 強制即時輸出 Log 到 GitHub Actions 畫面（關閉 Python 預設 8KB 緩衝，方便即時看到每一場進度）
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+except Exception:
+    pass
 
 import google.auth
 from google.oauth2 import service_account
@@ -86,13 +93,13 @@ POSTMORTEM_HEADERS = [
 ]
 
 OPENROUTER_FREE_MODELS = [
-    "openrouter/free",
-    "google/gemma-4-31b-it:free",
-    "z-ai/glm-5.3:free",
+    "google/gemma-4-26b-a4b-it:free",
     "nvidia/nemotron-3.5-lightning:free",
+    "google/gemma-4-31b-it:free",
 ]
 
-BATCH_SIZE = int(os.getenv("AI_BATCH_SIZE", "3"))
+BATCH_SIZE = int(os.getenv("AI_BATCH_SIZE", "2"))
+MAX_TOTAL_LLM_SECONDS = int(os.getenv("MAX_TOTAL_LLM_SECONDS", "300"))
 
 
 def detect_ai_provider() -> dict:
@@ -195,38 +202,48 @@ def call_llm_json(system_instruction: str, user_prompt: str, provider_cfg: dict)
                     {"role": "system", "content": system_instruction},
                     {"role": "user", "content": user_prompt},
                 ],
-                "temperature": 0.25,
+                "temperature": 0.2,
+                "max_tokens": 2400,
+                "reasoning": {"effort": "low"},
             }
-            for attempt in range(2):
-                try:
-                    resp = requests.post(
-                        provider_cfg["base_url"],
-                        headers=headers,
-                        json=payload,
-                        timeout=95,
-                    )
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        choices = data.get("choices") or []
-                        if not choices:
-                            break
-                        msg = choices[0].get("message") or {}
-                        content = str(msg.get("content") or "").strip()
-                        parsed = extract_json_object(content)
-                        if parsed:
-                            return parsed
-                        print(f"[{prov}] 模型 {model_name} 回傳內容非有效 JSON，切換備援重試...")
-                        break
-                    if resp.status_code == 429:
-                        wait_s = 8 * (attempt + 1)
-                        print(f"[{prov}] 模型 {model_name} 速率忙碌 (429)，等待 {wait_s}s...")
-                        time.sleep(wait_s)
+            try:
+                req_t0 = time.time()
+                with requests.post(
+                    provider_cfg["base_url"],
+                    headers=headers,
+                    json=payload,
+                    timeout=(10, 25),
+                    stream=True,
+                ) as resp:
+                    status_code = resp.status_code
+                    body_chunks = []
+                    for b_chunk in resp.iter_content(chunk_size=4096):
+                        if (time.time() - req_t0) > 45:
+                            raise TimeoutError("單次免費模型排隊超過 45 秒硬上限，自動切換高速備援")
+                        if b_chunk:
+                            body_chunks.append(b_chunk)
+                    raw_body = b"".join(body_chunks).decode("utf-8", errors="replace")
+
+                if status_code == 200:
+                    data = json.loads(raw_body)
+                    choices = data.get("choices") or []
+                    if not choices:
                         continue
-                    print(f"[{prov}] 模型 {model_name} 回應 {resp.status_code}: {resp.text[:160]}")
-                    break
-                except Exception as e:
-                    print(f"[{prov}] 呼叫異常 ({model_name}): {e}")
-                    time.sleep(3)
+                    msg = choices[0].get("message") or {}
+                    content = str(msg.get("content") or "").strip()
+                    parsed = extract_json_object(content)
+                    if parsed:
+                        print(f"[{prov}] {model_name} 推理成功 ({round(time.time() - req_t0, 1)}s)")
+                        return parsed
+                    print(f"[{prov}] 模型 {model_name} 回傳內容非有效 JSON，切換備援...")
+                    continue
+                if status_code == 429:
+                    print(f"[{prov}] 模型 {model_name} 速率忙碌 (429)，切換備援...")
+                    time.sleep(2)
+                    continue
+                print(f"[{prov}] 模型 {model_name} 回應 {status_code}: {raw_body[:160]}")
+            except Exception as e:
+                print(f"[{prov}] {model_name} 跳過 ({e})")
         return None
 
     if prov == "gemini":
@@ -882,19 +899,20 @@ def main():
         summary_md.append(f"- **場中滾動覆盤（{pm_quant['scope_label']}）**：{pm_quant['override_txt']}")
     summary_md.extend(["", "| 場次 | 途程/班次 | 出擊判定 | 核心推介組合 | 實賠檢核 |", "| :--- | :--- | :--- | :--- | :--- |"])
 
-    # 按 BATCH_SIZE (預設每次 3 場) 打包呼叫，全日 11 場僅耗用 4 次免費 API 額度！
+    # 按 BATCH_SIZE (預設每次 2 場) 打包呼叫，並設有總耗時保護閘門（超過 6 分鐘自動切換物理引擎秒出結果，絕不卡死 Action）
     step_n = max(1, BATCH_SIZE)
+    llm_t0 = time.time()
     for start_i in range(0, len(pending_tasks), step_n):
         chunk = pending_tasks[start_i : start_i + step_n]
         ai_by_rno: dict[str, dict] = {}
 
-        if has_llm:
+        if has_llm and (time.time() - llm_t0) < MAX_TOTAL_LLM_SECONDS:
             batch_payload = [build_race_dossier_dict(q_res, w_latest, o_row) for _, q_res, o_row in chunk]
             r_labels = ", ".join(f"R{rno}" for rno, _, _ in chunk)
             print(f"[AI 打包推理] 正在分析 {r_labels}（單次請求涵蓋 {len(chunk)} 場）...")
             batch_resp = call_llm_json(
                 full_sys_prompt,
-                f"請深度分析以下 {target_date} 共 {len(chunk)} 場全量量化數據，並按 races.<場次編號> 回傳純 JSON：\n"
+                f"請精簡扼要分析以下 {target_date} 共 {len(chunk)} 場數據，按 races.<場次編號> 回傳純 JSON：\n"
                 + json.dumps(batch_payload, ensure_ascii=False),
                 provider_cfg,
             )
@@ -904,7 +922,7 @@ def main():
                     k_clean = re.sub(r"[^\d]", "", str(k))
                     if k_clean and isinstance(v, dict):
                         ai_by_rno[k_clean] = v
-            time.sleep(3.5)
+            time.sleep(2.0)
 
         for rno, q_res, o_row in chunk:
             ai_json = ai_by_rno.get(str(rno))
