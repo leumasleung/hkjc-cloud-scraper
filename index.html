@@ -831,15 +831,37 @@
         `;
       }
 
-      if (/互串/.test(raw) || /互串/.test(mode)) {
-        const nums = extractCleanHorseNumbers(raw, nameByNo);
+        if (/互串/.test(raw) || /互串/.test(mode)) {
+        let nums = extractCleanHorseNumbers(raw, nameByNo);
+        // 兼容括號內馬名（如「（1精算無雙 / 6逍遙 / 11量子猴王）」）或橫線分隔號碼（如「1 - 6 - 11」）
+        if (nums.length < 3) {
+          const rawWithParens = String(race.bet_combo || '').replace(/[><=]?\s*\d+(?:\.\d+)?\s*倍/g, ' ');
+          const reAny = /(^|[^0-9.])(\d{1,2})\s*(?:號|[\u4e00-\u9fff]{2,6})/g;
+          let ma;
+          while ((ma = reAny.exec(rawWithParens)) !== null) {
+            const n = parseInt(ma[2], 10);
+            if (nameByNo[n] && !nums.includes(n)) nums.push(n);
+          }
+        }
+        if (nums.length < 3) {
+          const chainM = raw.match(/(\d{1,2})\s*[-－]\s*(\d{1,2})\s*[-－]\s*(\d{1,2})/);
+          if (chainM) {
+            [1, 2, 3].forEach(i => {
+              const n = parseInt(chainM[i], 10);
+              if (nameByNo[n] && !nums.includes(n)) nums.push(n);
+            });
+          }
+        }
+
         const legOddsMap = {};
-        const subRe = /(\d{1,2})\s*[-－]\s*(\d{1,2})\s*(?:Q|PQ|WIN)?\s*(\d+(?:\.\d+)?)\s*倍/gi;
+        const combinedOddsSrc = `${raw} ｜ ${race.pool_math || ''}`;
+        const subRe = /(\d{1,2})\s*[-－]\s*(\d{1,2})\s*(?:Q|PQ|WIN)?\s*[(:：]?\s*(\d+(?:\.\d+)?)\s*倍/gi;
         let sm;
-        while ((sm = subRe.exec(raw)) !== null) {
+        while ((sm = subRe.exec(combinedOddsSrc)) !== null) {
           const a = parseInt(sm[1], 10);
           const b = parseInt(sm[2], 10);
-          legOddsMap[`${Math.min(a, b)}-${Math.max(a, b)}`] = sm[3];
+          const k = `${Math.min(a, b)}-${Math.max(a, b)}`;
+          if (!legOddsMap[k]) legOddsMap[k] = sm[3];
         }
 
         if (nums.length >= 2) {
@@ -876,8 +898,8 @@
         ? '位置 Q (PQ)'
         : (/WIN|獨贏/i.test(raw + mode) ? '獨贏 WIN' : '連贏 Q');
 
-      const cleanedPrefix = raw.replace(/^[^：:]+[：:]\s*/, '');
-      const segments = cleanedPrefix.split(/\s*[＋+]\s*/).filter(s => s.trim());
+      const cleanedPrefix = raw.replace(/^(?:精選|小注|輕注|建議)[^：:]{0,12}[：:]\s*/, '');
+      const segments = cleanedPrefix.split(/\s*(?:[＋+]|、(?!\d+號?[\u4e00-\u9fff]))\s*/).filter(s => s.trim());
 
       const legCards = segments.map((seg, idx) => {
         const nums = extractCleanHorseNumbers(seg, nameByNo);
@@ -890,7 +912,7 @@
             if (nameByNo[b] && b !== a) nums.push(b);
           }
         }
-        const oddsMatch = seg.match(/實賠\s*(\d+(?:\.\d+)?)\s*倍/) || seg.match(/(\d+(?:\.\d+)?)\s*倍[）)]?\s*$/);
+        const oddsMatch = seg.match(/實賠\s*(\d+(?:\.\d+)?)\s*倍/) || seg.match(/(\d+(?:\.\d+)?)\s*倍/);
         const oddsStr = oddsMatch ? `實賠 ${oddsMatch[1]} 倍` : '';
         const legType = /PQ|位置\s*Q/i.test(seg) ? '位置 Q (PQ)' : (/WIN|獨贏/i.test(seg) ? '獨贏 WIN' : defaultType);
 

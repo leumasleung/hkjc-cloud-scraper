@@ -204,7 +204,6 @@ def call_llm_json(system_instruction: str, user_prompt: str, provider_cfg: dict)
                 ],
                 "temperature": 0.2,
                 "max_tokens": 2400,
-                "reasoning": {"effort": "low"},
             }
             try:
                 req_t0 = time.time()
@@ -513,9 +512,36 @@ def assemble_18col_row(
         icon = "🟢" if status == "ACTION" else "🟡"
         raw_lbl = str(ai_json.get("status_label") or pe["status_label"]).lstrip("🟢🟡🔴 ").strip()
         status_label = f"{icon} {raw_lbl}"
-        bet_mode = str(ai_json.get("bet_mode") or pe["bet_mode"])
-        names_str = " / ".join(f"{n}{name_by_hno.get(n, '')}" for n in p3)
-        bet_combo = str(ai_json.get("bet_combo") or f"{' - '.join(str(n) for n in sorted(p3))}（{names_str}）")
+        if status == "ACTION":
+            ordered_p3 = sorted(p3)
+            horses_txt = " 、 ".join(f"{n}號{name_by_hno.get(n, '')}" for n in ordered_p3)
+            legs_inline = " / ".join(f"{k} Q {v}倍" for k, v in real_qs)
+            bet_combo = (
+                f"3馬複式互串連贏Q（共3注）：{horses_txt}"
+                + (f" ｜ {legs_inline}" if legs_inline else "")
+            )
+            bet_mode = str(ai_json.get("bet_mode") or "3馬複式互串連贏Q (共3注)")
+            if "互串" not in bet_mode:
+                bet_mode = f"3馬複式互串連贏Q ({bet_mode})"
+        else:
+            # MICRO 模式：若 AI 未明確給出 '＋' 分隔的 1~2 注具體注碼，優先採用量化彩池精算的 1~2 注 Q/PQ/WIN 結構
+            raw_ai_combo = str(ai_json.get("bet_combo") or "").strip()
+            if "＋" in raw_ai_combo or "位置" in raw_ai_combo or "獨贏" in raw_ai_combo or "WIN" in raw_ai_combo.upper():
+                bet_combo = raw_ai_combo
+                bet_mode = str(ai_json.get("bet_mode") or pe["bet_mode"])
+            elif pe["status"] == "MICRO":
+                bet_combo = pe["bet_combo"]
+                bet_mode = pe["bet_mode"]
+            else:
+                # 由 AI 挑選的前 2~3 駒組建 1~2 注甜區 Q 或 PQ
+                micro_legs = []
+                for k, v in sorted(real_qs, key=lambda kv: kv[1])[:2]:
+                    a_s, b_s = k.split("-")
+                    micro_legs.append(
+                        f"連贏Q {a_s}號{name_by_hno.get(int(a_s), '')} - {b_s}號{name_by_hno.get(int(b_s), '')} (實賠 {v} 倍)"
+                    )
+                bet_combo = " ＋ ".join(micro_legs) if micro_legs else pe["bet_combo"]
+                bet_mode = f"精選價值連贏Q (小注{len(micro_legs) or 1}注)"
 
         if real_qs:
             avg_q = round(sum(v for _, v in real_qs) / len(real_qs), 1)
