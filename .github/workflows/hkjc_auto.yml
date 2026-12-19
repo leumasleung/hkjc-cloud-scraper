@@ -16,18 +16,23 @@ on:
   workflow_dispatch:
     inputs:
       run_mode:
-        description: '執行模式 (full=爬蟲+雲端AI+更新網頁 / ai_only=只跑雲端Gemini分析+更新網頁 / weather=天氣+賠率+賽中覆盤+AI / prerace=賽前全庫同步+AI / postrace=賽後入庫+總覆盤 / build_html=僅更新HTML網頁)'
+        description: '執行模式 (ai_only=雲端AI分析+更新網頁 / import_gemini=貼上手機Gemini回覆寫入雲端 / full=爬蟲+AI+網頁 / weather=天氣+賠率+AI / prerace=賽前同步+AI / postrace=賽後入庫+總覆盤 / build_html=僅更新網頁)'
         required: true
         default: 'ai_only'
         type: choice
         options:
           - ai_only
+          - import_gemini
           - full
           - weather
           - odds
           - prerace
           - postrace
           - build_html
+      manual_gemini_json:
+        description: '手機 Gemini App 回覆貼上區（選 import_gemini 模式時填入，自動寫回 Google Sheets 與網頁）'
+        required: false
+        default: ''
       race_date:
         description: '指定賽日 (YYYY/MM/DD，留空自動取最新賽日)'
         required: false
@@ -103,7 +108,7 @@ jobs:
           if [ "${MODE}" = "build_html" ]; then
             NEED_BROWSER="false"
             RUN_AI="false"
-          elif [ "${MODE}" = "ai_only" ]; then
+          elif [ "${MODE}" = "ai_only" ] || [ "${MODE}" = "import_gemini" ]; then
             NEED_BROWSER="false"
             RUN_AI="true"
           elif [ "${EVENT_NAME}" = "schedule" ] && [ "${MODE}" = "weather" ]; then
@@ -152,9 +157,12 @@ jobs:
           AI_MODEL: ${{ vars.AI_MODEL || '' }}
           RACE_DATE: ${{ github.event.inputs.race_date || '' }}
           TARGET_RACES: ${{ github.event.inputs.target_races || '' }}
+          MANUAL_GEMINI_JSON: ${{ github.event.inputs.manual_gemini_json || '' }}
         run: |
           EXTRA_ARGS=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force_ai }}" = "true" ]; then
+          if [ "${{ steps.resolve_mode.outputs.mode }}" = "import_gemini" ]; then
+            EXTRA_ARGS="--import-gemini"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force_ai }}" = "true" ]; then
             EXTRA_ARGS="--force"
           fi
           python cloud_ai_analyst.py ${EXTRA_ARGS}
