@@ -2,37 +2,45 @@ name: HKJC 賽馬資料庫雲端全自動抓取與儀表板更新
 
 on:
   schedule:
-    # 1. prerace 全庫同步：每日 HKT 08:15、11:15、17:15 (UTC 00:15, 03:15, 09:15)
+    # 1. prerace 全庫同步 + 雲端 AI 預判：每日 HKT 08:15、11:15、17:15 (UTC 00:15, 03:15, 09:15)
     - cron: '15 0,3,9 * * *'
 
-    # 2. 賽日開賽前 2 小時至尾場期間每 30 分鐘更新 build_html（涵蓋日賽 10:30-17:30 與夜賽 17:15-22:45 HKT）
-    - cron: '0,30 2-14 * * *'
-
-    # 3. 賽日開賽前 2 小時至尾場期間每 30 分鐘更新天氣與賠率 (weather)，兼顧非賽日 09:20-23:20 每小時監測
+    # 2. 賽日每 30 分鐘同步天氣、開盤/臨場賠率、賽中完場賽果 + 雲端 AI 滾動覆盤與重算 + 網頁更新
     - cron: '20,50 2-14 * * *'
     - cron: '20 1,15 * * *'
 
-    # 4. 每日兩次賽後入庫 (HKT 19:45 日賽 / 00:20 夜賽)
+    # 3. 每日兩次賽後總入庫與全日覆盤歸檔 (HKT 19:45 日賽 / 00:20 夜賽)
     - cron: '45 11 * * *'
     - cron: '20 16 * * *'
 
   workflow_dispatch:
     inputs:
       run_mode:
-        description: '執行模式 (prerace=全庫同步 / odds=即時賠率 / weather=天氣+賠率 / build_html=僅更新HTML網頁 / postrace=賽後入庫)'
+        description: '執行模式 (full=爬蟲+雲端AI+更新網頁 / ai_only=只跑雲端Gemini分析+更新網頁 / weather=天氣+賠率+賽中覆盤+AI / prerace=賽前全庫同步+AI / postrace=賽後入庫+總覆盤 / build_html=僅更新HTML網頁)'
         required: true
-        default: 'build_html'
+        default: 'ai_only'
         type: choice
         options:
-          - prerace
-          - odds
+          - ai_only
+          - full
           - weather
-          - build_html
+          - odds
+          - prerace
           - postrace
+          - build_html
       race_date:
-        description: '指定賽日 (YYYY/MM/DD，留空則自動偵測最新賽日)'
+        description: '指定賽日 (YYYY/MM/DD，留空自動取最新賽日)'
         required: false
         default: ''
+      target_races:
+        description: '指定分析場次 (如 1-4 或 5,6，留空自動分析全部未完賽場次)'
+        required: false
+        default: ''
+      force_ai:
+        description: '強制雲端 AI 重新分析未完賽場次（忽略快取時間戳）'
+        required: false
+        default: true
+        type: boolean
       racecourse:
         description: '指定馬場 (ST 或 HV，留空則自動偵測)'
         required: false
@@ -47,9 +55,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  scrape-hkjc:
+  scrape-analyze-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: 檢出倉庫程式碼
@@ -69,45 +77,96 @@ jobs:
       - name: 安裝 Python 依賴套件
         run: pip install -r requirements.txt
 
-      - name: 判定本次排程或手動執行模式
+      - name: 判定本次排程或手動執行模式與非賽日快速節流
         id: resolve_mode
+        env:
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+          SCHED_EXPR: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ github.event.inputs.run_mode }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            MODE="${{ github.event.inputs.run_mode }}"
-          elif [ "${{ github.event.schedule }}" = "15 0,3,9 * * *" ]; then
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            MODE="${INPUT_MODE}"
+          elif [ "${SCHED_EXPR}" = "15 0,3,9 * * *" ]; then
             MODE="prerace"
-          elif [ "${{ github.event.schedule }}" = "0,30 2-14 * * *" ]; then
-            MODE="build_html"
-          elif [ "${{ github.event.schedule }}" = "20,50 2-14 * * *" ] || [ "${{ github.event.schedule }}" = "20 1,15 * * *" ]; then
+          elif [ "${SCHED_EXPR}" = "20,50 2-14 * * *" ] || [ "${SCHED_EXPR}" = "20 1,15 * * *" ]; then
             MODE="weather"
-          elif [ "${{ github.event.schedule }}" = "45 11 * * *" ] || [ "${{ github.event.schedule }}" = "20 16 * * *" ]; then
+          elif [ "${SCHED_EXPR}" = "45 11 * * *" ] || [ "${SCHED_EXPR}" = "20 16 * * *" ]; then
             MODE="postrace"
           else
             MODE="build_html"
           fi
-          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
-          echo "Resolved RUN_MODE: ${MODE}"
 
-      - name: 安裝 Chromium 無頭瀏覽器 (僅爬蟲模式需要)
-        if: steps.resolve_mode.outputs.mode != 'build_html'
+          # 非賽日快速檢查：排程觸發 weather 模式時，先向 Google Sheets 檢查今日是否為賽日，非賽日免裝 Chromium 直接跳過
+          NEED_BROWSER="true"
+          RUN_AI="true"
+          if [ "${MODE}" = "build_html" ]; then
+            NEED_BROWSER="false"
+            RUN_AI="false"
+          elif [ "${MODE}" = "ai_only" ]; then
+            NEED_BROWSER="false"
+            RUN_AI="true"
+          elif [ "${EVENT_NAME}" = "schedule" ] && [ "${MODE}" = "weather" ]; then
+            IS_RACEDAY=$(python cloud_ai_analyst.py --check-raceday | tail -n 1 | tr -d '\r\n ')
+            if [ "${IS_RACEDAY}" = "no" ]; then
+              echo "今日非活躍賽日，快速跳過每 30 分鐘 Chromium 安裝與天氣輪詢。"
+              NEED_BROWSER="false"
+              RUN_AI="false"
+              MODE="skip"
+            fi
+          fi
+
+          SCRAPER_MODE="${MODE}"
+          if [ "${MODE}" = "full" ]; then
+            SCRAPER_MODE="prerace"
+          fi
+
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "scraper_mode=${SCRAPER_MODE}" >> "$GITHUB_OUTPUT"
+          echo "need_browser=${NEED_BROWSER}" >> "$GITHUB_OUTPUT"
+          echo "run_ai=${RUN_AI}" >> "$GITHUB_OUTPUT"
+          echo "Resolved MODE=${MODE} | SCRAPER_MODE=${SCRAPER_MODE} | NEED_BROWSER=${NEED_BROWSER} | RUN_AI=${RUN_AI}"
+
+      - name: 安裝 Chromium 無頭瀏覽器 (僅爬蟲模式且活躍賽日需要)
+        if: steps.resolve_mode.outputs.need_browser == 'true'
         run: python -m playwright install chromium --with-deps
 
-      - name: 執行雲端自動抓取並寫入 Google Sheets
-        if: steps.resolve_mode.outputs.mode != 'build_html'
+      - name: 執行雲端自動抓取並寫入 Google Sheets (scraper.py)
+        if: steps.resolve_mode.outputs.need_browser == 'true'
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           RACE_DATE: ${{ github.event.inputs.race_date || '' }}
           RACECOURSE: ${{ github.event.inputs.racecourse || '' }}
           FORCE_WEATHER: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-          RUN_MODE: ${{ steps.resolve_mode.outputs.mode }}
+          RUN_MODE: ${{ steps.resolve_mode.outputs.scraper_mode }}
         run: python scraper.py
 
-      - name: 讀取 Google Sheets 產出最新 dashboard_data.json
+      - name: 執行雲端 v6.4 量化引擎 + 免費 AI 自動分析與場中滾動覆盤 (cloud_ai_analyst.py)
+        if: steps.resolve_mode.outputs.run_ai == 'true'
+        env:
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL || '' }}
+          RACE_DATE: ${{ github.event.inputs.race_date || '' }}
+          TARGET_RACES: ${{ github.event.inputs.target_races || '' }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force_ai }}" = "true" ]; then
+            EXTRA_ARGS="--force"
+          fi
+          python cloud_ai_analyst.py ${EXTRA_ARGS}
+
+      - name: 讀取 Google Sheets 產出最新 dashboard_data.json (build_dashboard.py)
+        if: steps.resolve_mode.outputs.mode != 'skip'
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
         run: python build_dashboard.py
 
       - name: 自動更新 dashboard_data.json 至 GitHub Pages
+        if: steps.resolve_mode.outputs.mode != 'skip'
         run: |
           git config user.name "hkjc-bot"
           git config user.email "hkjc-bot@users.noreply.github.com"
@@ -115,7 +174,7 @@ jobs:
           git reset --soft origin/main
           git add dashboard_data.json
           if ! git diff --staged --quiet; then
-            git commit -m "chore: sync dashboard_data.json from Google Sheets ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+            git commit -m "chore: sync dashboard_data.json with v6.4 cloud AI ($(date -u +'%Y-%m-%d %H:%M UTC'))"
             git push origin main
           else
             echo "dashboard_data.json 無變更，略過推送。"
