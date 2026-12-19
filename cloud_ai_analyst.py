@@ -591,6 +591,68 @@ def assemble_18col_row(
     pace_tag = str(ai_json.get("pace_tag") or q_res["pace_tag"])
     script_tag = str(ai_json.get("script_tag") or default_script)
 
+    # 將 Q 欄勝率排名與 R 欄 400m 衝線順序同步對齊 AI 的 win_ranking / core_horse_numbers，確保模擬器動畫與推介完全一致
+    q_col_final = q_res["q_col_str"]
+    r_col_final = q_res["r_col_str"]
+    custom_order: list[int] = []
+    prob_overrides: dict[int, float] = {}
+    if isinstance(ai_json.get("win_ranking"), list):
+        for it in ai_json["win_ranking"]:
+            if isinstance(it, dict):
+                h_n = safe_int(it.get("no") or it.get("horse_no"))
+                if h_n in valid_hnos and h_n not in custom_order:
+                    custom_order.append(h_n)
+                    try:
+                        pv = float(str(it.get("prob", "")).replace("%", "").strip())
+                        if pv > 0:
+                            prob_overrides[h_n] = pv
+                    except ValueError:
+                        pass
+    for n in dedup_picks:
+        if n in valid_hnos and n not in custom_order:
+            custom_order.append(n)
+
+    if custom_order:
+        runner_by_hno = {int(x["hno"]): dict(x) for x in q_res["ranked_runners"]}
+        rest_hnos = [int(x["hno"]) for x in q_res["ranked_runners"] if int(x["hno"]) not in custom_order]
+        full_hnos = custom_order + rest_hnos
+
+        raw_weights = []
+        for idx_ord, h_n in enumerate(full_hnos):
+            if h_n in prob_overrides:
+                raw_weights.append(prob_overrides[h_n])
+            else:
+                orig_p = float(runner_by_hno[h_n]["ai_win_prob"])
+                if idx_ord == 0:
+                    raw_weights.append(max(orig_p, 24.0))
+                elif idx_ord == 1:
+                    raw_weights.append(max(orig_p, 18.0))
+                elif idx_ord == 2:
+                    raw_weights.append(max(orig_p, 13.5))
+                else:
+                    raw_weights.append(max(0.8, orig_p))
+
+        # 確保名次遞減且總和嚴格等於 100.0%
+        for i in range(1, len(raw_weights)):
+            if raw_weights[i] >= raw_weights[i - 1]:
+                raw_weights[i] = max(0.5, round(raw_weights[i - 1] - 0.4, 2))
+        w_sum = sum(raw_weights) or 1.0
+        norm_pcts = [round((w / w_sum) * 100.0, 1) for w in raw_weights]
+        norm_pcts[0] = round(max(1.0, norm_pcts[0] + round(100.0 - sum(norm_pcts), 1)), 1)
+
+        q_parts = []
+        r_parts = []
+        for rk_idx, (h_n, pct) in enumerate(zip(full_hnos, norm_pcts), start=1):
+            xr = runner_by_hno[h_n]
+            margin = 0.0 if rk_idx == 1 else round((rk_idx - 1) * 0.55, 1)
+            q_parts.append(f"{h_n}:{rk_idx}:{pct:.1f}%")
+            r_parts.append(
+                f"{h_n}:{xr['pos_400m']}:{xr['lane_400']}:{xr['lane_fin']}:{xr['adj_last400']}:"
+                f"{rk_idx}:{margin}:{xr['tactic']}"
+            )
+        q_col_final = " || ".join(q_parts)
+        r_col_final = " || ".join(r_parts)
+
     return [
         ai_uid,
         t_date,
@@ -608,8 +670,8 @@ def assemble_18col_row(
         " || ".join(reasons_list),
         f"{da1} || {da2}",
         " || ".join(focus_chunks),
-        q_res["q_col_str"],
-        q_res["r_col_str"],
+        q_col_final,
+        r_col_final,
     ]
 
 
@@ -679,6 +741,7 @@ def main():
     parser.add_argument("--include-finished", action="store_true", help="允許重算已完賽場次（僅供回測）")
     parser.add_argument("--dry-run", action="store_true", help="只預覽分析結果，不寫回 Google Sheets")
     parser.add_argument("--check-raceday", action="store_true", help="快速檢查今日 HKT 是否為活躍賽日 (輸出 yes/no)")
+    parser.add_argument("--import-gemini", action="store_true", help="匯入手機 Gemini App JSON 寫回 Google Sheets")
     args = parser.parse_args()
 
     if args.check_raceday:
@@ -842,6 +905,51 @@ def main():
         target_race_nos = [r for r in all_race_nos if r in wanted]
     else:
         target_race_nos = all_race_nos
+
+    # 若由手機 GitHub Actions 傳入 MANUAL_GEMINI_JSON，直接寫入旗艦 Gemini 推演（免呼叫 OpenRouter）
+    manual_raw = os.getenv("MANUAL_GEMINI_JSON", "").strip()
+    if args.import_gemini or manual_raw:
+        parsed_manual = extract_json_object(manual_raw)
+        if not parsed_manual:
+            raise RuntimeError("無法從 manual_gemini_json 解析出有效 JSON，請確認貼上內容包含 JSON 區塊。")
+        races_obj = parsed_manual.get("races") if isinstance(parsed_manual.get("races"), dict) else parsed_manual
+        manual_map: dict[int, dict] = {}
+        if "status" in races_obj or "core_horse_numbers" in races_obj:
+            rn_single = safe_int(races_obj.get("race_no")) or (target_race_nos[0] if target_race_nos else 1)
+            manual_map[rn_single] = races_obj
+        else:
+            for k, v in races_obj.items():
+                rn_k = safe_int(re.sub(r"[^\d]", "", str(k)))
+                if rn_k and isinstance(v, dict):
+                    manual_map[rn_k] = v
+
+        now_str = datetime.now(HKT).strftime("%Y-%m-%d %H:%M")
+        imp_rows: list[list[str]] = []
+        for rn_k, ai_obj in sorted(manual_map.items()):
+            r_cards = [c for c in today_cards if safe_int(c.get("場次")) == rn_k]
+            if not r_cards:
+                continue
+            o_row = latest_odds_by_race.get(rn_k, {})
+            q_res = analyze_race_quant(
+                race_no=rn_k,
+                r_cards=r_cards,
+                horse_map=horse_map,
+                runs_by_hid=runs_by_hid,
+                trials_by_hid=trials_by_hid,
+                std_lookup=std_lookup,
+                weather_row=w_latest,
+                odds_row=o_row,
+                postmortem_rows=post_rows,
+                target_date=target_date,
+            )
+            row_18 = assemble_18col_row(q_res, ai_obj, o_row, now_str)
+            imp_rows.append(row_18)
+            print(f"[手機旗艦 Gemini 匯入] 第 {rn_k} 場：{row_18[5]} | {row_18[10]}")
+
+        if imp_rows and not args.dry_run and ws_ai:
+            upsert_composite_sheet(ws_ai, AI_HEADERS, (1, 2), imp_rows)
+            print(f"已將 {len(imp_rows)} 場手機 Gemini 旗艦推演永久寫入《{AI_SHEET_TITLE}》！")
+        return
 
     existing_ai_by_race: dict[int, dict] = {}
     for a in ai_rows:

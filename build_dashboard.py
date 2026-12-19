@@ -14,6 +14,7 @@ from hkjc_quant import (
     is_hv_track,
     norm_date,
     parse_inday_bias_state,
+    parse_odds_cell_map,
 )
 
 HKT = timezone(timedelta(hours=8))
@@ -473,8 +474,10 @@ def main():
 
         win_map = dict(x.split(":", 1) for x in str(o_row.get("獨贏賠率(WIN)", "")).split(" | ") if ":" in x)
         pla_map = dict(x.split(":", 1) for x in str(o_row.get("位置賠率(PLA)", "")).split(" | ") if ":" in x)
-        qin_top = [x for x in str(o_row.get("連贏熱門前15(QIN)", "")).split(" | ") if ":" in x][:10]
-        qpl_top = [x for x in str(o_row.get("位置Q熱門前15(QPL)", "")).split(" | ") if ":" in x][:10]
+        qin_top = [x for x in str(o_row.get("連贏熱門前15(QIN)", "")).split(" | ") if ":" in x][:12]
+        qpl_top = [x for x in str(o_row.get("位置Q熱門前15(QPL)", "")).split(" | ") if ":" in x][:12]
+        qin_all_map = parse_odds_cell_map(o_row.get("連贏完整矩陣(QIN_ALL)", ""))
+        qpl_all_map = parse_odds_cell_map(o_row.get("位置Q完整矩陣(QPL_ALL)", ""))
 
         raw_status = a_row.get("出擊判定", "PASS").upper()
         if raw_status not in ("ACTION", "MICRO", "PASS"):
@@ -525,6 +528,37 @@ def main():
             if wt_tags:
                 wt_badge += f"({'/'.join(wt_tags)})"
 
+            h_trials_list = trials_by_hid.get(hid, [])
+            last4_runs_brief = [
+                f"{r.get('日期','')} {r.get('馬場跑道','')}{r.get('途程','')}m {r.get('班次','')} "
+                f"名次:{r.get('名次','')}({r.get('掛牌','')}/*{r.get('場次','')}場) "
+                f"檔:{r.get('檔位','')} 實負:{r.get('實際負磅','')} 獨贏:{r.get('獨贏賠率','')} "
+                f"走位:{r.get('沿途走位','')} 時間:{r.get('完成時間','')} "
+                f"末400:{r.get('末400秒數','-')}s(差{r.get('餘勢加速差','-')}s/排{r.get('同場末400排名','-')}) "
+                f"配備:{r.get('配備','-')} 事件:{str(r.get('競賽事件/備註',''))[:50]}"
+                for r in h_runs_list[:4]
+            ]
+            trials_brief = [
+                f"{t.get('試閘日期','')} {t.get('場地與跑道','')} {str(t.get('試閘詳情(組別/騎師/途程/時間)',''))[:60]} 配備:{t.get('配備','-')}"
+                for t in h_trials_list[:2]
+            ]
+            gemini_brief = {
+                "age_origin": hprof.get("出生地/馬齡", ""),
+                "pedigree": f"父:{hprof.get('父系','-')}｜母:{hprof.get('母系','-')}｜外祖父:{hprof.get('外祖父','-')}",
+                "rating_trend": f"現時{hprof.get('現時評分','-')}分(季初{hprof.get('季初評分','-')}分)",
+                "draw_shift": f"原檔{rc.get('原排檔','-')}->實檔{rc.get('實質檔位','-')}",
+                "weight_detail": wt_metrics["summary"],
+                "records": (
+                    f"總:{hprof.get('本會總賽績','-')}｜季:{hprof.get('本季賽績','-')}｜"
+                    f"同程:{rc.get('同程戰績','-')}｜同場程:{rc.get('同場同程戰績','-')}｜同班:{rc.get('同級別戰績','-')}｜"
+                    f"好:{hprof.get('好地戰績','-')}｜快:{hprof.get('快地戰績','-')}｜黏:{hprof.get('黏地戰績','-')}｜泥:{hprof.get('泥地戰績','-')}｜"
+                    f"同騎:{rc.get('同騎戰績','-')}｜騎練:{rc.get('同騎練戰績','-')}｜久休:{hprof.get('久休復出戰績','-')}"
+                ),
+                "special_factors": rc.get("特別因素", ""),
+                "runs": last4_runs_brief,
+                "trials": trials_brief,
+            }
+
             runners_ui.append({
                 "no": safe_int(hno, 0),
                 "brand": rc.get("烙號", ""),
@@ -544,12 +578,13 @@ def main():
                 "vet_note": rc.get("獸醫摘要", ""),
                 "win": safe_float(win_map.get(hno)),
                 "pla": safe_float(pla_map.get(hno)),
-                "form": format_runner_form(h_runs_list, trials_by_hid.get(hid, []), imp, rc.get("同場同程戰績", "")),
+                "form": format_runner_form(h_runs_list, h_trials_list, imp, rc.get("同場同程戰績", "")),
                 "role_tag": role_tag,
                 "role_note": role_note,
                 "ai_win_rank": p_info.get("ai_win_rank"),
                 "ai_win_prob": p_info.get("ai_win_prob"),
-                "sim_400m": final_sim_map.get(hno)
+                "sim_400m": final_sim_map.get(hno),
+                "gemini_brief": gemini_brief,
             })
 
         races_output.append({
@@ -576,6 +611,8 @@ def main():
             "da_upset_risk": da2,
             "qin_top": qin_top,
             "qpl_top": qpl_top,
+            "qin_all": qin_all_map,
+            "qpl_all": qpl_all_map,
             "runners": runners_ui
         })
 

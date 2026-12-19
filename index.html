@@ -525,12 +525,14 @@
         <div>
           <div class="brand-title">
             <span>🏇 HKJC 場地形勢幾何 × 投注決策儀表板</span>
-            <span class="badge-mini badge-ACTION" style="font-size:0.75rem;">v6.1 雲端版</span>
+            <span class="badge-mini badge-ACTION" style="font-size:0.75rem;">v6.4 全雲端版</span>
           </div>
           <div class="brand-sub" id="venueSubtitle">正在讀取最新雲端分析數據...</div>
         </div>
         <div class="header-actions">
           <div class="timestamp-cluster" id="updatedAtCluster"></div>
+          <button class="btn-ghost" onclick="copyBatchForGeminiApp(this)" title="一鍵複製當前起連3場全量數據到手機 Gemini App">📱 連3場問 Gemini</button>
+          <button class="btn-ghost" onclick="openGeminiPasteModal(currentRaceNo)" title="貼上手機 Gemini App 回覆，即時更新注碼卡與400m模擬器">📥 貼回 Gemini</button>
           <button class="btn-ghost" onclick="loadDashboardData()">🔄 重新載入</button>
           <button class="btn-ghost" id="themeToggle">🌙 深色模式</button>
         </div>
@@ -607,6 +609,7 @@
         const res = await fetch(`./dashboard_data.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         RACE_DATA = await res.json();
+        applySavedGeminiOverrides();
 
         const firstAction = RACE_DATA.races.find(r => r.status === 'ACTION');
         if (firstAction && !RACE_DATA.races.some(r => r.race_no === currentRaceNo)) {
@@ -1697,7 +1700,12 @@
                 <span class="chip">📊 前3熱門：${race.top3_win}</span>
               </div>
             </div>
-            <a href="${race.odds_url}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;">馬會即時彩池 ↗</a>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              <button class="btn-ghost" style="border-color:var(--accent);font-weight:700;" onclick="copyRaceForGeminiApp(${race.race_no}, this)">📱 複製本場問 Gemini App</button>
+              <button class="btn-ghost" onclick="openGeminiPasteModal(${race.race_no})">📥 貼上 Gemini 回覆</button>
+              ${race._mobile_override ? `<button class="btn-ghost" style="color:var(--pass-text);" onclick="clearMobileOverride(${race.race_no})">↺ 還原雲端</button>` : ''}
+              <a href="${race.odds_url}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;">馬會彩池 ↗</a>
+            </div>
           </div>
 
           <div class="ticket-box">
@@ -1822,6 +1830,447 @@
       `;
 
       initRaceSimulation(race);
+    }
+
+    // =========================================================
+    // 手機無電腦專用：一鍵複製全量雲端數據問 Gemini App + 一鍵貼回模擬器
+    // =========================================================
+    async function copyTextUniversal(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (e) {}
+      }
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      return ok;
+    }
+
+    function getMobileStorageKey() {
+      const dt = (RACE_DATA && RACE_DATA.meta && RACE_DATA.meta.race_date) ? RACE_DATA.meta.race_date : 'default';
+      return `hkjc_mobile_gemini_v64_${dt}`;
+    }
+
+    function buildSingleRaceGeminiDossier(race) {
+      const m = RACE_DATA.meta || {};
+      const runnersPayload = (race.runners || []).map(r => {
+        const gb = r.gemini_brief || {};
+        return {
+          馬號: r.no,
+          馬名: r.name,
+          烙號: r.brand,
+          進口與評分: `${r.import_type || ''} ${gb.age_origin || ''} ${gb.rating_trend || (r.rating ? r.rating + '分' : '')}`.trim(),
+          血統: gb.pedigree || '-',
+          實質檔位: gb.draw_shift || `${r.draw}檔`,
+          實負磅與增減: gb.weight_detail || r.weight_label || `${r.weight}磅`,
+          騎練: `${r.jockey} / ${r.trainer}`,
+          配備與快操: `配備:${r.gear}｜14日快操:${r.fast_work}課｜親試:${r.jockey_trial || '-'}`,
+          戰績明細: gb.records || r.form,
+          獨贏_位置賠率: `W:${r.win || '未開盤'} / P:${r.pla || '-'}`,
+          雲端物理初算: `勝率排名#${r.ai_win_rank || '-'}(${r.ai_win_prob || '-'}%)｜400m走位:${r.sim_400m ? r.sim_400m.tactic_note : '-'}`,
+          獸醫與特別因素: `${gb.special_factors || ''} ${r.vet_note || ''}`.trim() || '-',
+          近仗往績與分段: (gb.runs && gb.runs.length) ? gb.runs : [r.form],
+          近期試閘: gb.trials || []
+        };
+      });
+
+      // 整理連贏 Q 與位置 PQ 實賠供 Gemini 精確核對甜區
+      let pairSample = {};
+      if (race.qin_all && Object.keys(race.qin_all).length) {
+        const topNos = [...(race.runners || [])]
+          .sort((a, b) => (a.ai_win_rank || 99) - (b.ai_win_rank || 99))
+          .slice(0, 7)
+          .map(r => r.no);
+        for (let i = 0; i < topNos.length; i++) {
+          for (let j = i + 1; j < topNos.length; j++) {
+            const k = `${Math.min(topNos[i], topNos[j])}-${Math.max(topNos[i], topNos[j])}`;
+            const qv = race.qin_all[k];
+            const pqv = race.qpl_all ? race.qpl_all[k] : null;
+            if (qv || pqv) pairSample[k] = `Q:${qv || '-'} / PQ:${pqv || '-'}`;
+          }
+        }
+      }
+
+      return {
+        賽日: m.race_date,
+        場次: race.race_no,
+        條件: `${race.course} ${race.distance}m ${race.race_class}`,
+        掛牌與風向: `掛牌:${m.going}｜風勢:${m.wind}｜天氣:${m.weather_summary}`,
+        場中滾動覆盤狀態: m.track_bias || '尚無顯著偏移(⚪)',
+        標準末400秒: race.std_final_400,
+        前3熱門: race.top3_win,
+        落飛資金異動: race.steam_alert,
+        熱門連贏Q前10: race.qin_top,
+        熱門位置PQ前10: race.qpl_top,
+        主力互串實賠查表: pairSample,
+        全場馬匹全量資料: runnersPayload
+      };
+    }
+
+    function buildGeminiPromptText(targetRaces) {
+      const dossiers = targetRaces.map(r => buildSingleRaceGeminiDossier(r));
+      const raceListTxt = targetRaces.map(r => `第${r.race_no}場`).join('、');
+      return [
+        `你是《香港賽馬深度分析師 v6.4 旗艦版》。以下是剛從馬會雲端抓齊的 ${RACE_DATA.meta.race_date}【${raceListTxt}】全量 8 表關聯數據（已扣除見習減磅計算實負磅與+-磅、含近仗末400m分段、競賽事件、試閘、真實風速與連贏/位置Q實賠）：`,
+        '',
+        '【核心紀律與我的投注風格偏好】',
+        '1. 破除檔位機械鎖死：檔位只屬先驗傾向，優先看預期實際走位（外檔快馬切入或留後切入二疊有遮擋絕不可單憑檔號封殺）；若核心3駒全屬1-4檔，必須執行【單邊檔位自檢】點名評估外中檔最大威脅馬。',
+        '2. 🟢 ACTION（建議出擊）：我喜好「值搏但較高機會命中」的 3馬複式互串連贏Q（共3注）——需有實力穩膽/次熱錨定命中率，配搭值搏半冷/落飛馬（3注Q均價宜在 11~65 倍甜區，勿選三隻幾百倍空氣大冷）。',
+        '3. 🟡 MICRO（輕注狙擊）：若不適合大舉3注互串出擊，請尋找 1~2 注高勝算小注（例如：1膽拖2腳 2注Q、或 半冷單W ＋ 穩健位置PQ 2注、或 1~2注高命中PQ），多注之間請用「 ＋ 」分隔。',
+        '4. 🔴 PASS（觀望）：初出新馬>=4匹黑盒局，或賠率極熱無肉且無冷腳可拖則嚴守 0 注。',
+        '',
+        '【輸出格式要求】',
+        '請先用清晰易讀的繁體中文列出每場重點戰術分析，並在回覆最底部附上一段 ```json ... ``` 代碼塊（方便我一鍵貼回手機 400m 模擬器網頁與雲端資料庫），JSON 結構如下：',
+        '```json',
+        '{',
+        '  "races": {',
+        '    "' + targetRaces[0].race_no + '": {',
+        '      "status": "ACTION 或 MICRO 或 PASS",',
+        '      "status_label": "🟢 穩膽配半冷出擊 / 🟡 單W+PQ輕注2注 / 🔴 混戰觀望",',
+        '      "geometry_tag": "場地移欄幾何標籤",',
+        '      "pace_tag": "步速預判標籤",',
+        '      "script_tag": "觸發劇本",',
+        '      "core_horse_numbers": [首選馬號, 次選馬號, 第三選馬號],',
+        '      "bet_mode": "3馬複式互串連贏Q (共3注) 或 半冷單W ＋ 穩健位置PQ (小注2注)",',
+        '      "bet_combo": "ACTION填 3馬複式互串連贏Q（共3注）：X號馬名 、 Y號馬名 、 Z號馬名；MICRO填 注碼1 ＋ 注碼2",',
+        '      "pool_math": "實賠檢核與期望值說明",',
+        '      "pq_switch": "開啟（加補組合） 或 關閉",',
+        '      "core_reasons": ["① 步速與跑線...", "② 核心馬理據...", "③ 【單邊檔位自檢】..."],',
+        '      "da_fav_solid": "① 熱門/反方威脅點：...",',
+        '      "da_upset_risk": "② 最大翻車劇本：...",',
+        '      "focus_horses": [{"horse_no": 1, "tag": "核心首選膽", "note": "短評"}],',
+        '      "win_ranking": [{"no": 1, "prob": 28}, {"no": 2, "prob": 21}]',
+        '    }',
+        '  }',
+        '}',
+        '```',
+        '',
+        '【全量賽事數據 JSON】',
+        JSON.stringify(dossiers, null, 2)
+      ].join('\n');
+    }
+
+    async function copyRaceForGeminiApp(rno, btnEl) {
+      if (!RACE_DATA) return;
+      const race = RACE_DATA.races.find(r => r.race_no === rno);
+      if (!race) return;
+      const promptTxt = buildGeminiPromptText([race]);
+      const ok = await copyTextUniversal(promptTxt);
+      const orig = btnEl.textContent;
+      btnEl.textContent = ok ? `✅ 已複製 R${rno}！去 Gemini App 貼上` : '❌ 複製失敗';
+      setTimeout(() => { btnEl.textContent = orig; }, 3200);
+    }
+
+    async function copyBatchForGeminiApp(btnEl) {
+      if (!RACE_DATA) return;
+      const idx = RACE_DATA.races.findIndex(r => r.race_no === currentRaceNo);
+      const start = idx >= 0 ? idx : 0;
+      const slice = RACE_DATA.races.slice(start, start + 3);
+      if (!slice.length) return;
+      const promptTxt = buildGeminiPromptText(slice);
+      const ok = await copyTextUniversal(promptTxt);
+      const orig = btnEl.textContent;
+      const lbl = slice.map(r => `R${r.race_no}`).join('-');
+      btnEl.textContent = ok ? `✅ 已複製 ${lbl}！去 Gemini App 貼上` : '❌ 複製失敗';
+      setTimeout(() => { btnEl.textContent = orig; }, 3200);
+    }
+
+    function extractJsonFromGeminiReply(rawText) {
+      const txt = String(rawText || '').trim();
+      if (!txt) return null;
+      const fenceM = txt.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      const candidate = fenceM ? fenceM[1].trim() : txt;
+      const s = candidate.indexOf('{');
+      const e = candidate.lastIndexOf('}');
+      if (s === -1 || e <= s) return null;
+      try {
+        return JSON.parse(candidate.slice(s, e + 1));
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function applySingleRaceOverrideInMemory(race, aiObj) {
+      if (!race || !aiObj) return false;
+      const nameByNo = {};
+      (race.runners || []).forEach(r => { nameByNo[r.no] = r.name; });
+
+      const st = String(aiObj.status || race.status || 'PASS').toUpperCase();
+      race.status = ['ACTION', 'MICRO', 'PASS'].includes(st) ? st : race.status;
+      if (aiObj.status_label) {
+        const icon = race.status === 'ACTION' ? '🟢' : (race.status === 'MICRO' ? '🟡' : '🔴');
+        const cleanLbl = String(aiObj.status_label).replace(/^[🟢🟡🔴\s]+/, '');
+        race.status_label = `✨ ${icon} ${cleanLbl}`;
+      }
+      if (aiObj.geometry_tag) race.geometry_tag = aiObj.geometry_tag;
+      if (aiObj.pace_tag) race.pace_tag = aiObj.pace_tag;
+      if (aiObj.script_tag) race.script_tag = aiObj.script_tag;
+      if (aiObj.pq_switch) race.pq_switch = aiObj.pq_switch;
+
+      const coreNums = (aiObj.core_horse_numbers || [])
+        .map(n => parseInt(n, 10))
+        .filter(n => nameByNo[n]);
+
+      if (race.status === 'ACTION' && coreNums.length >= 3) {
+        const p3 = [...new Set(coreNums)].slice(0, 3).sort((a, b) => a - b);
+        const hTxt = p3.map(n => `${n}號${nameByNo[n]}`).join(' 、 ');
+        const qParts = [];
+        const qVals = [];
+        for (let i = 0; i < p3.length; i++) {
+          for (let j = i + 1; j < p3.length; j++) {
+            const k = `${p3[i]}-${p3[j]}`;
+            const qv = race.qin_all ? race.qin_all[k] : null;
+            if (qv) {
+              qParts.push(`${k} Q ${qv}倍`);
+              qVals.push(qv);
+            }
+          }
+        }
+        race.bet_mode = aiObj.bet_mode && /互串/.test(aiObj.bet_mode) ? aiObj.bet_mode : '3馬複式互串連贏Q (共3注)';
+        race.bet_combo = `3馬複式互串連贏Q（共3注）：${hTxt}` + (qParts.length ? ` ｜ ${qParts.join(' / ')}` : '');
+        if (qVals.length) {
+          const avg = (qVals.reduce((a, b) => a + b, 0) / qVals.length).toFixed(1);
+          const minV = Math.min(...qVals);
+          race.pool_math = `旗艦 Gemini 實賠核實：${qParts.join(' / ')}｜均價 ${avg} 倍(最低 ${minV} 倍)`;
+        } else if (aiObj.pool_math) {
+          race.pool_math = aiObj.pool_math;
+        }
+      } else {
+        if (aiObj.bet_mode) race.bet_mode = race.status === 'PASS' ? '完全忍手不下注 (PASS)' : aiObj.bet_mode;
+        if (aiObj.bet_combo) race.bet_combo = aiObj.bet_combo;
+        if (aiObj.pool_math) race.pool_math = aiObj.pool_math;
+      }
+
+      if (Array.isArray(aiObj.core_reasons) && aiObj.core_reasons.length) {
+        race.reasons = aiObj.core_reasons;
+      }
+      if (aiObj.da_fav_solid) race.da_fav_solid = aiObj.da_fav_solid;
+      if (aiObj.da_upset_risk) race.da_upset_risk = aiObj.da_upset_risk;
+
+      if (Array.isArray(aiObj.focus_horses) && aiObj.focus_horses.length) {
+        const fMap = {};
+        aiObj.focus_horses.forEach(fh => {
+          const hno = parseInt(fh.horse_no || fh.no, 10);
+          if (hno) fMap[hno] = { tag: fh.tag || '焦點馬', note: fh.note || '' };
+        });
+        race.runners.forEach(r => {
+          if (fMap[r.no]) {
+            r.role_tag = fMap[r.no].tag;
+            r.role_note = fMap[r.no].note;
+          }
+        });
+      }
+
+      // 同步重排 AI 勝率與 400m 模擬器衝線順序，讓動畫完全反映旗艦 Gemini 的推演
+      const customOrder = [];
+      const probOverride = {};
+      if (Array.isArray(aiObj.win_ranking)) {
+        aiObj.win_ranking.forEach(item => {
+          const n = parseInt(item.no || item.horse_no, 10);
+          if (nameByNo[n] && !customOrder.includes(n)) {
+            customOrder.push(n);
+            if (item.prob) probOverride[n] = parseFloat(item.prob);
+          }
+        });
+      }
+      coreNums.forEach(n => {
+        if (!customOrder.includes(n)) customOrder.push(n);
+      });
+
+      if (customOrder.length) {
+        const rest = [...race.runners]
+          .filter(r => !customOrder.includes(r.no))
+          .sort((a, b) => (a.ai_win_rank || 99) - (b.ai_win_rank || 99))
+          .map(r => r.no);
+        const fullOrder = [...customOrder, ...rest];
+        const baseT = race.std_final_400 || 22.9;
+
+        fullOrder.forEach((no, idx) => {
+          const runner = race.runners.find(r => r.no === no);
+          if (!runner) return;
+          const rk = idx + 1;
+          runner.ai_win_rank = rk;
+          if (probOverride[no]) {
+            runner.ai_win_prob = probOverride[no];
+          } else if (idx < 3 && (!runner.ai_win_prob || runner.ai_win_prob < 14)) {
+            runner.ai_win_prob = [26.0, 20.0, 15.0][idx];
+          }
+          if (runner.sim_400m) {
+            runner.sim_400m.sim_rank = rk;
+            const marginL = idx === 0 ? 0.0 : Number((idx * 0.58).toFixed(2));
+            runner.sim_400m.margin_lengths = marginL;
+            runner.sim_400m.t_finish = Number((baseT + marginL * 0.14).toFixed(2));
+            const x0 = runner.sim_400m.x0 || 402.0;
+            runner.sim_400m.t_200m = Number((runner.sim_400m.t_finish * ((x0 - 200.0) / x0)).toFixed(2));
+          }
+        });
+      }
+
+      race._mobile_override = true;
+      return true;
+    }
+
+    function applySavedGeminiOverrides() {
+      if (!RACE_DATA || !RACE_DATA.races) return;
+      try {
+        const raw = localStorage.getItem(getMobileStorageKey());
+        if (!raw) return;
+        const savedMap = JSON.parse(raw);
+        Object.keys(savedMap).forEach(rKey => {
+          const rno = parseInt(rKey, 10);
+          const race = RACE_DATA.races.find(r => r.race_no === rno);
+          if (race) applySingleRaceOverrideInMemory(race, savedMap[rKey]);
+        });
+      } catch (e) {}
+    }
+
+    function clearMobileOverride(rno) {
+      try {
+        const raw = localStorage.getItem(getMobileStorageKey());
+        if (raw) {
+          const savedMap = JSON.parse(raw);
+          delete savedMap[String(rno)];
+          localStorage.setItem(getMobileStorageKey(), JSON.stringify(savedMap));
+        }
+      } catch (e) {}
+      loadDashboardData();
+    }
+
+    function openGeminiPasteModal(defaultRno) {
+      let modal = document.getElementById('geminiPasteModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'geminiPasteModal';
+        modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:14px;';
+        modal.innerHTML = `
+          <div style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;max-width:620px;width:100%;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,0.35);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <strong style="font-size:1.05rem;">📥 貼上手機 Gemini App 旗艦回覆</strong>
+              <button class="btn-ghost" onclick="closeGeminiPasteModal()">✕ 關閉</button>
+            </div>
+            <p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:10px;">
+              直接把 Gemini App 的<strong>整段回覆</strong>貼在下方（系統會自動擷取底部的 JSON，支援單場或連3場同時更新注碼卡與 400m 模擬器）：
+            </p>
+            <textarea id="geminiReplyInput" rows="7" placeholder="在此貼上 Gemini App 的回覆..." style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);font-size:0.83rem;margin-bottom:10px;"></textarea>
+            <div id="geminiModalMsg" style="font-size:0.82rem;font-weight:700;margin-bottom:10px;min-height:1.2em;"></div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button class="btn-ghost active-toggle" onclick="pasteFromClipboardAndApply()">📋 一鍵從剪貼簿貼上並套用</button>
+              <button class="btn-ghost" style="border-color:var(--action-border);font-weight:700;" onclick="applyGeminiJsonFromModal()">⚡ 套用至畫面與模擬器</button>
+              <button class="btn-ghost" onclick="copyCleanJsonAndOpenGithub()">☁️ 複製同步碼並開 GitHub 寫入雲端</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+      }
+      modal.dataset.defaultRno = String(defaultRno || currentRaceNo);
+      document.getElementById('geminiModalMsg').textContent = '';
+      modal.style.display = 'flex';
+    }
+
+    function closeGeminiPasteModal() {
+      const modal = document.getElementById('geminiPasteModal');
+      if (modal) modal.style.display = 'none';
+    }
+
+    async function pasteFromClipboardAndApply() {
+      const msgEl = document.getElementById('geminiModalMsg');
+      try {
+        const clip = await navigator.clipboard.readText();
+        if (clip) {
+          document.getElementById('geminiReplyInput').value = clip;
+          applyGeminiJsonFromModal();
+          return;
+        }
+      } catch (e) {}
+      msgEl.style.color = 'var(--micro-text)';
+      msgEl.textContent = '⚠️ 手機瀏覽器需要手動長按輸入框選「貼上」，再按「⚡ 套用至畫面與模擬器」。';
+    }
+
+    function parseRacesMapFromParsedJson(parsed, fallbackRno) {
+      if (!parsed || typeof parsed !== 'object') return null;
+      if (parsed.races && typeof parsed.races === 'object') return parsed.races;
+      if (parsed.status || parsed.core_horse_numbers || parsed.bet_combo) {
+        const rno = parsed.race_no || fallbackRno || currentRaceNo;
+        return { [String(rno)]: parsed };
+      }
+      const out = {};
+      Object.keys(parsed).forEach(k => {
+        const num = k.replace(/[^\d]/g, '');
+        if (num && typeof parsed[k] === 'object') out[num] = parsed[k];
+      });
+      return Object.keys(out).length ? out : null;
+    }
+
+    function applyGeminiJsonFromModal() {
+      const raw = document.getElementById('geminiReplyInput').value;
+      const msgEl = document.getElementById('geminiModalMsg');
+      const modal = document.getElementById('geminiPasteModal');
+      const defRno = parseInt((modal && modal.dataset.defaultRno) || currentRaceNo, 10);
+      const parsed = extractJsonFromGeminiReply(raw);
+      const racesMap = parseRacesMapFromParsedJson(parsed, defRno);
+
+      if (!racesMap) {
+        msgEl.style.color = 'var(--pass-text)';
+        msgEl.textContent = '❌ 找不到有效的 JSON 區塊，請確認有複製到 Gemini 回覆底部的 ```json 區塊。';
+        return;
+      }
+
+      let savedMap = {};
+      try { savedMap = JSON.parse(localStorage.getItem(getMobileStorageKey()) || '{}'); } catch (e) {}
+
+      const updatedNos = [];
+      Object.keys(racesMap).forEach(rk => {
+        const rno = parseInt(rk.replace(/[^\d]/g, ''), 10);
+        const race = RACE_DATA.races.find(r => r.race_no === rno);
+        if (race && applySingleRaceOverrideInMemory(race, racesMap[rk])) {
+          savedMap[String(rno)] = racesMap[rk];
+          updatedNos.push(rno);
+        }
+      });
+
+      if (!updatedNos.length) {
+        msgEl.style.color = 'var(--pass-text)';
+        msgEl.textContent = '❌ JSON 內的場次編號與今日賽事不符。';
+        return;
+      }
+
+      try { localStorage.setItem(getMobileStorageKey(), JSON.stringify(savedMap)); } catch (e) {}
+      currentRaceNo = updatedNos[0];
+      renderFilters();
+      renderRaceNav();
+      renderMainRace();
+      msgEl.style.color = 'var(--action-text)';
+      msgEl.textContent = `✅ 已即時更新第 ${updatedNos.join('、')} 場注碼卡與 400m 走位模擬！`;
+      setTimeout(() => closeGeminiPasteModal(), 1100);
+    }
+
+    async function copyCleanJsonAndOpenGithub() {
+      const raw = document.getElementById('geminiReplyInput').value;
+      const msgEl = document.getElementById('geminiModalMsg');
+      const modal = document.getElementById('geminiPasteModal');
+      const defRno = parseInt((modal && modal.dataset.defaultRno) || currentRaceNo, 10);
+      const parsed = extractJsonFromGeminiReply(raw);
+      const racesMap = parseRacesMapFromParsedJson(parsed, defRno);
+      if (!racesMap) {
+        msgEl.style.color = 'var(--pass-text)';
+        msgEl.textContent = '❌ 請先貼上包含 JSON 區塊的 Gemini 回覆。';
+        return;
+      }
+      const compact = JSON.stringify({ races: racesMap });
+      await copyTextUniversal(compact);
+      msgEl.style.color = 'var(--action-text)';
+      msgEl.textContent = '✅ 已複製精簡同步碼！在新開啟的 GitHub Actions 選 import_gemini 貼上即可寫入 Google Sheets。';
+      window.open('https://github.com/leumasleung/hkjc-cloud-scraper/actions', '_blank', 'noopener');
     }
 
     loadDashboardData();
