@@ -8,6 +8,14 @@ import google.auth
 import gspread
 from gspread.utils import rowcol_to_a1
 
+from hkjc_quant import (
+    compute_weight_metrics,
+    is_awt_track,
+    is_hv_track,
+    norm_date,
+    parse_inday_bias_state,
+)
+
 HKT = timezone(timedelta(hours=8))
 
 AI_SHEET_TITLE = "AI場次分析建議"
@@ -207,15 +215,15 @@ def format_runner_form(h_runs: list, h_trials: list, imp_type: str, cd_rec: str)
 
 
 def get_std_final_400(std_rows: list, course_code: str, dist: int, r_class: str) -> float:
-    is_awt = "AWT" in course_code or "泥" in course_code
-    is_hv = "HV" in course_code
+    is_awt = is_awt_track(course_code)
+    is_hv = is_hv_track(course_code)
     for row in std_rows:
         try:
             r_dist = safe_int(row.get("途程"), 0)
             r_cls = row.get("班次", "").strip()
             track = row.get("馬場跑道", "")
             track_match = (
-                (is_awt and "全天候" in track)
+                (is_awt and is_awt_track(track))
                 or (is_hv and not is_awt and "跑馬地" in track)
                 or (not is_hv and not is_awt and "沙田草地" in track)
             )
@@ -238,8 +246,12 @@ def get_std_final_400(std_rows: list, course_code: str, dist: int, r_class: str)
 
 
 def parse_wind_speed(wind_str: str) -> float:
-    nums = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*km/h", str(wind_str or ""), flags=re.I)]
-    return nums[0] if nums else 15.0
+    s = str(wind_str or "")
+    # 自動過濾舊表殘留的 WindTracker 靜態風力圖例假數值 (41km/h / 62km/h)
+    if "41km/h" in s.replace(" ", "") and "62km/h" in s.replace(" ", ""):
+        return 0.0
+    nums = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*km/h", s, flags=re.I)]
+    return nums[0] if nums else 0.0
 
 
 def fallback_simulate_and_rank(
@@ -255,10 +267,10 @@ def fallback_simulate_and_rank(
     wind_kmh: float,
     going: str
 ):
-    """當 Gemini 尚未填寫 Q/R 欄時的備援計算（與 Gemini 定位與市場賠率對齊）"""
+    """當雲端 AI 尚未寫入 Q/R 欄時的備援計算（已修正全天候泥地識別與外檔條件式走位）"""
     is_fast_pace = any(k in str(pace_tag) for k in ("偏快", "互燒", "快步速", "消耗"))
-    is_awt = "AWT" in course_code or "泥" in course_code
-    is_hv = "HV" in course_code
+    is_awt = is_awt_track(course_code)
+    is_hv = is_hv_track(course_code)
     is_st_1000 = (not is_awt) and (not is_hv) and (dist == 1000)
 
     raw_runners = []
@@ -355,16 +367,18 @@ def main():
         print("《當日排位與晨操》尚無資料，跳過產出 dashboard_data.json。")
         return
 
-    target_date = card_rows[0].get("賽日", "").strip()
-    today_cards = [r for r in card_rows if r.get("賽日", "").strip() == target_date]
+    valid_dates = sorted({norm_date(r.get("賽日")) for r in card_rows if norm_date(r.get("賽日"))})
+    target_date = valid_dates[-1] if valid_dates else card_rows[0].get("賽日", "").strip()
+    today_cards = [r for r in card_rows if norm_date(r.get("賽日")) == target_date]
 
     horse_rows = {r["horse_id"]: r for r in sheet_to_records(ss, "馬匹檔案") if r.get("horse_id")}
     all_runs = sheet_to_records(ss, "歷季賽績庫")
     all_trials = sheet_to_records(ss, "試閘明細庫")
     std_rows = sheet_to_records(ss, "跑道標準與紀錄時間")
-    weather_rows = [r for r in sheet_to_records(ss, "天氣與跑道監測") if r.get("賽日", "").strip() == target_date]
-    odds_rows = [r for r in sheet_to_records(ss, "賠率走勢與彩池快照") if r.get("賽日", "").strip() == target_date]
-    ai_rows = [r for r in sheet_to_records(ss, AI_SHEET_TITLE) if r.get("賽日", "").strip() == target_date]
+    weather_rows = [r for r in sheet_to_records(ss, "天氣與跑道監測") if norm_date(r.get("賽日")) == target_date]
+    odds_rows = [r for r in sheet_to_records(ss, "賠率走勢與彩池快照") if norm_date(r.get("賽日")) == target_date]
+    ai_rows = [r for r in sheet_to_records(ss, AI_SHEET_TITLE) if norm_date(r.get("賽日")) == target_date]
+    post_rows = [r for r in sheet_to_records(ss, "賽後覆盤與跑道狀態") if norm_date(r.get("賽日")) == target_date]
 
     runs_by_hid = {}
     for r in all_runs:
@@ -382,12 +396,19 @@ def main():
     latest_odds_time = ""
     for o in odds_rows:
         ot = o.get("擷取時間(HKT)", "").strip()
+        uid = o.get("odds_uid", "").strip()
+        is_open = uid.endswith("_OPEN")
         if ot > latest_odds_time:
             latest_odds_time = ot
         try:
             rno = int(o["場次"])
-            if rno not in latest_odds_by_race or ot > latest_odds_by_race[rno].get("擷取時間(HKT)", ""):
+            prev = latest_odds_by_race.get(rno)
+            if not prev:
                 latest_odds_by_race[rno] = o
+            else:
+                prev_open = prev.get("odds_uid", "").strip().endswith("_OPEN")
+                if (prev_open and not is_open) or (ot >= prev.get("擷取時間(HKT)", "") and not is_open):
+                    latest_odds_by_race[rno] = o
         except (ValueError, KeyError):
             continue
 
@@ -404,9 +425,28 @@ def main():
     latest_weather_time = w_latest.get("擷取時間(HKT)", "").strip()
     latest_profile_time = max((h.get("更新時間", "").strip() for h in horse_rows.values()), default="")
 
-    wind_str = w_latest.get("直路風向風速", "--")
-    wind_kmh = parse_wind_speed(wind_str)
-    going_str = w_latest.get("草地掛牌", "--")
+    raw_wind_str = w_latest.get("直路風向風速", "--")
+    if "41km/h" in str(raw_wind_str).replace(" ", "") and "62km/h" in str(raw_wind_str).replace(" ", ""):
+        wind_str = f"{str(raw_wind_str).split()[0]} (待開賽測風儀更新)"
+        wind_kmh = 0.0
+        wind_grade_clean = "微風/待開測"
+    else:
+        wind_str = raw_wind_str
+        wind_kmh = parse_wind_speed(wind_str)
+        wind_grade_clean = w_latest.get("風力強度分級", "微風")
+
+    turf_g = w_latest.get("草地掛牌", "--").strip()
+    awt_g = w_latest.get("泥地掛牌", "--").strip()
+    has_turf_race = any(not is_awt_track(c.get("馬場欄位", "")) for c in today_cards)
+    has_awt_race = any(is_awt_track(c.get("馬場欄位", "")) for c in today_cards)
+    if has_turf_race and has_awt_race:
+        t_disp = turf_g if turf_g not in ("", "--") else "好地(預設)"
+        a_disp = awt_g if awt_g not in ("", "--") else "好地"
+        going_str = f"草:{t_disp}｜泥:{a_disp}"
+    elif has_awt_race:
+        going_str = awt_g if awt_g not in ("", "--") else "好地"
+    else:
+        going_str = turf_g if turf_g not in ("", "--") else "好地"
 
     course_code = today_cards[0].get("馬場欄位", "ST").split()[0]
     venue_cn = "跑馬地" if "HV" in course_code else "沙田"
@@ -473,6 +513,18 @@ def main():
             role_tag, role_note = focus_map.get(hno, ("一般", ""))
             p_info = final_prob_map.get(hno, {})
 
+            h_runs_list = runs_by_hid.get(hid, [])
+            wt_metrics = compute_weight_metrics(rc.get("負磅"), rc.get("騎師", ""), h_runs_list)
+            wt_badge = f"{wt_metrics['actual_weight']}磅"
+            wt_tags = []
+            if wt_metrics["claim"] > 0:
+                wt_tags.append(f"減{wt_metrics['claim']}")
+            if wt_metrics["delta_vs_last"] is not None and wt_metrics["delta_vs_last"] != 0:
+                s_sign = "+" if wt_metrics["delta_vs_last"] > 0 else ""
+                wt_tags.append(f"{s_sign}{wt_metrics['delta_vs_last']}")
+            if wt_tags:
+                wt_badge += f"({'/'.join(wt_tags)})"
+
             runners_ui.append({
                 "no": safe_int(hno, 0),
                 "brand": rc.get("烙號", ""),
@@ -480,7 +532,10 @@ def main():
                 "import_type": imp,
                 "rating": safe_int(hprof.get("現時評分"), ""),
                 "draw": safe_int(rc.get("實質檔位"), ""),
-                "weight": safe_int(rc.get("負磅"), ""),
+                "weight": wt_metrics["actual_weight"],
+                "allocated_weight": wt_metrics["allocated_weight"],
+                "weight_delta": wt_metrics["delta_vs_last"],
+                "weight_label": wt_badge,
                 "jockey": rc.get("騎師", ""),
                 "trainer": hprof.get("練馬師", ""),
                 "gear": rc.get("配備", "") or "-",
@@ -489,7 +544,7 @@ def main():
                 "vet_note": rc.get("獸醫摘要", ""),
                 "win": safe_float(win_map.get(hno)),
                 "pla": safe_float(pla_map.get(hno)),
-                "form": format_runner_form(runs_by_hid.get(hid, []), trials_by_hid.get(hid, []), imp, rc.get("同場同程戰績", "")),
+                "form": format_runner_form(h_runs_list, trials_by_hid.get(hid, []), imp, rc.get("同場同程戰績", "")),
                 "role_tag": role_tag,
                 "role_note": role_note,
                 "ai_win_rank": p_info.get("ai_win_rank"),
@@ -530,16 +585,23 @@ def main():
         [t for t in (latest_odds_time, latest_weather_time, latest_profile_time) if t],
         default=""
     )
+    bias_info = parse_inday_bias_state(post_rows, target_date, 99)
+    raw_rail_meta = w_latest.get("跑道及天氣備註", course_label).split("｜")[0].replace("賽道:", "").strip()
+    if has_turf_race and has_awt_race and "草地" not in raw_rail_meta:
+        turf_sample = next((c.get("馬場欄位", "沙田草地") for c in today_cards if not is_awt_track(c.get("馬場欄位", ""))), "沙田草地")
+        raw_rail_meta = f"{turf_sample} + 全天候跑道"
+
     dashboard_payload = {
         "meta": {
             "race_date": target_date,
-            "venue_label": f"{venue_cn}賽事 · 賽事深度分析師 v6.1 雲端版",
-            "rail": w_latest.get("跑道及天氣備註", course_label).split("｜")[0].replace("賽道:", ""),
+            "venue_label": f"{venue_cn}賽事 · 賽事深度分析師 v6.4 全雲端自動版",
+            "rail": raw_rail_meta,
             "going": going_str,
             "wind": wind_str,
             "wind_kmh": wind_kmh,
-            "wind_grade": w_latest.get("風力強度分級", "微風"),
+            "wind_grade": wind_grade_clean,
             "weather_summary": w_latest.get("降雨量與天氣", "--"),
+            "track_bias": bias_info if bias_info.get("source_race") else None,
             "updated_at": ai_badge_txt,
             "ai_updated_at": f"{latest_ai_time} HKT" if latest_ai_time else "--",
             "key_data_updated_at": f"{key_data_latest} HKT" if key_data_latest else "--",

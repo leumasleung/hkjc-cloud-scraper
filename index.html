@@ -663,11 +663,15 @@
       document.getElementById('updatedAtCluster').innerHTML = pills.join('');
 
       const isWindWarn = (m.wind_grade || '').includes('強風');
+      const biasPill = (m.track_bias && m.track_bias.source_race)
+        ? `<span class="tele-pill ${m.track_bias.confidence === '🔴' ? 'wind-warn' : ''}" title="${m.track_bias.override_note || ''}">${m.track_bias.confidence} 場中覆盤(${m.track_bias.source_race})：<strong>${m.track_bias.golden_lane || '均衡'}</strong></span>`
+        : '';
       document.getElementById('telemetryStrip').innerHTML = `
         <span class="tele-pill">🛣️ ${m.rail || '--'}</span>
-        <span class="tele-pill">🌱 草地掛牌：<strong>${m.going || '--'}</strong></span>
+        <span class="tele-pill">🌱 掛牌：<strong>${m.going || '--'}</strong></span>
         <span class="tele-pill ${isWindWarn ? 'wind-warn' : ''}">💨 ${m.wind || '--'}（${(m.wind_grade || '').split('(')[0]}）</span>
         <span class="tele-pill">🌦️ ${m.weather_summary || '--'}</span>
+        ${biasPill}
       `;
     }
 
@@ -771,7 +775,7 @@
 
     function isShaTin1000m(race) {
       const course = String(race.course || '');
-      const isAwt = /AWT|泥/.test(course);
+      const isAwt = /AWT|泥|全天候/.test(course);
       const isHv = /HV|跑馬地/.test(course);
       return !isAwt && !isHv && Number(race.distance) === 1000;
     }
@@ -1172,7 +1176,7 @@
       const ctx = canvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const isAwt = /AWT|泥/.test(race.course || '');
+      const isAwt = /AWT|泥|全天候/.test(race.course || '');
       const isST1000 = isShaTin1000m(race);
 
       const headerH = 30;
@@ -1225,8 +1229,10 @@
         ctx.fillStyle = '#fde68a';
         ctx.font = '700 11px sans-serif';
         const topRailLabel = isAwt
-          ? '⬆️ 泥地內欄（1疊易受前駒踢起泥頭）'
-          : `⬆️ 內欄保護帶（${RACE_DATA.meta.rail || race.course} · 1–2疊黃金包廂慳位帶）`;
+          ? '⬆️ 泥地內欄（1疊易受前駒踢起泥頭 · 外疊望空免食泥）'
+          : ((RACE_DATA.meta.track_bias && RACE_DATA.meta.track_bias.favor_outer)
+              ? `⬆️ 內欄（${race.course}｜${RACE_DATA.meta.track_bias.confidence} 實測黃金跑線外移至中外疊）`
+              : `⬆️ 內欄（${race.course} · 1–2疊省位參考帶）`);
         ctx.fillText(topRailLabel, 14, headerH + 17);
       }
 
@@ -1578,7 +1584,7 @@
               ${aiProb > 0 ? `<div class="prob-bar-bg"><div class="prob-bar-fill" style="width:${probBarW}%;background:${rankColor};"></div></div>` : ''}
             </td>
             <td style="white-space:nowrap;">
-              <div><strong>${h.draw}檔</strong> · ${h.weight}磅</div>
+              <div><strong>${h.draw}檔</strong> · ${h.weight_label || (h.weight + '磅')}</div>
               <div style="color:var(--text-muted);font-size:0.8rem;">${h.jockey} / ${h.trainer}</div>
               <div style="color:var(--text-subtle);font-size:0.76rem;">配備:${h.gear}${trialBadge}</div>
             </td>

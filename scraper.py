@@ -297,11 +297,20 @@ def _format_odds_val(v: float) -> str:
     return f"{v:.1f}" if v < 100 else f"{int(round(v))}"
 
 
-def scrape_race_odds_snapshot(page, race_date: str, racecourse: str, race_no: int, r1_dt=None, prev_win_map: dict = None):
+def scrape_race_odds_snapshot(
+    page,
+    race_date: str,
+    racecourse: str,
+    race_no: int,
+    r1_dt=None,
+    prev_win_map: dict = None,
+    open_win_map: dict = None,
+    uid_suffix: str = "LATEST",
+):
     """
     開啟 https://bet.hkjc.com/ch/racing/wpq/{YYYY-MM-DD}/{ST|HV}/{RaceNo}
     透過攔截 GraphQL JSON（輔以 wp 頁面與 DOM 備援）一次取得：
-    獨贏 (WIN)、位置 (PLA)、連贏 (QIN)、位置Q (QPL) 完整賠率與落飛異動。
+    獨贏 (WIN)、位置 (PLA)、連贏 (QIN)、位置Q (QPL) 完整賠率與落飛異動（同時對比開盤基準與上一輪快照）。
     """
     date_hyphen = race_date.replace("/", "-")
     wpq_url = f"https://bet.hkjc.com/ch/racing/wpq/{date_hyphen}/{racecourse}/{race_no}"
@@ -344,7 +353,7 @@ def scrape_race_odds_snapshot(page, race_date: str, racecourse: str, race_no: in
 
     now_hkt = datetime.now(HKT)
     yyyymmdd = race_date.replace("/", "").replace("-", "")
-    odds_uid = f"{yyyymmdd}_R{race_no}_{now_hkt.strftime('%H%M')}"
+    odds_uid = f"{yyyymmdd}_R{race_no}_{uid_suffix}"
     capture_str = now_hkt.strftime("%Y-%m-%d %H:%M")
     mins_to_r1 = int(round((r1_dt - now_hkt).total_seconds() / 60.0)) if r1_dt else ""
 
@@ -357,23 +366,36 @@ def scrape_race_odds_snapshot(page, race_date: str, racecourse: str, race_no: in
     top3_win = sorted(win_map.items(), key=lambda kv: kv[1])[:3]
     top3_str = " / ".join(f"{h}號({_format_odds_val(v)}倍)" for h, v in top3_win) if top3_win else ""
 
-    # 3. 熱門變動與落飛提示（對比同賽日上一筆快照）
+    # 3. 熱門變動與落飛提示（同時對比「開盤基準 OPEN」累積落飛與「上輪 PREV」臨場急落，避免單筆覆寫洗掉落飛紀錄）
     steam_alerts = []
-    if prev_win_map and win_map:
+    baseline_map = open_win_map or prev_win_map
+    if win_map and (open_win_map or prev_win_map):
         for h in sorted(win_map.keys(), key=int):
-            if h in prev_win_map and prev_win_map[h] > 0:
-                old_v = prev_win_map[h]
-                new_v = win_map[h]
-                pct = (new_v - old_v) / old_v * 100.0
-                if pct <= -18.0 and new_v <= 30.0:
-                    steam_alerts.append(
-                        f"🔥落飛:{h}號({_format_odds_val(old_v)}→{_format_odds_val(new_v)}, {int(round(pct))}%)"
-                    )
-                elif pct >= 25.0 and old_v <= 20.0:
-                    steam_alerts.append(
-                        f"⬆️回飛:{h}號({_format_odds_val(old_v)}→{_format_odds_val(new_v)}, +{int(round(pct))}%)"
-                    )
-    steam_str = " | ".join(steam_alerts) if steam_alerts else ("基準快照(無前值對比)" if not prev_win_map else "賠率平穩(無顯著異動)")
+            new_v = win_map[h]
+            open_v = (open_win_map or {}).get(h)
+            prev_v = (prev_win_map or {}).get(h)
+
+            pct_open = ((new_v - open_v) / open_v * 100.0) if (open_v and open_v > 0) else 0.0
+            pct_prev = ((new_v - prev_v) / prev_v * 100.0) if (prev_v and prev_v > 0) else 0.0
+
+            if pct_open <= -20.0 and new_v <= 35.0:
+                steam_alerts.append(
+                    f"🔥累積落飛:{h}號(開盤{_format_odds_val(open_v)}→{_format_odds_val(new_v)}, {int(round(pct_open))}%)"
+                )
+            elif pct_prev <= -16.0 and new_v <= 30.0:
+                steam_alerts.append(
+                    f"⚡臨場急落:{h}號(上輪{_format_odds_val(prev_v)}→{_format_odds_val(new_v)}, {int(round(pct_prev))}%)"
+                )
+            elif pct_open >= 28.0 and (open_v or 99) <= 18.0:
+                steam_alerts.append(
+                    f"⬆️回飛:{h}號(開盤{_format_odds_val(open_v)}→{_format_odds_val(new_v)}, +{int(round(pct_open))}%)"
+                )
+
+    steam_str = (
+        " | ".join(steam_alerts)
+        if steam_alerts
+        else ("開盤基準快照" if not baseline_map else "賠率平穩(對比開盤無顯著異動)")
+    )
 
     # 4. 連贏 (QIN) 熱門前 15 + 完整矩陣
     def pair_sort_key(kv):
@@ -423,11 +445,11 @@ def parse_win_map_from_cell(cell_str: str) -> dict:
 
 
 def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=None):
-    """批量抓取整日所有場次的 獨贏、位置、連贏、位置Q 賠率並以「每賽日每場最新 1 筆」覆蓋寫入《賠率走勢與彩池快照》"""
+    """批量抓取整日所有場次的 獨贏、位置、連贏、位置Q 賠率，每場同時保留 OPEN 開盤基準列與 LATEST 最新快照列。"""
     ws_odds = ss.worksheet("賠率走勢與彩池快照")
     existing = ws_odds.get_all_values()[1:]
 
-    # 找出當日各場次目前試算表內既有的最新一筆快照，作為覆蓋前落飛對比基準
+    open_by_race = {}  # rno -> (ts, win_map, has_open_uid)
     prev_by_race = {}  # rno -> (ts, win_map)
     for r in existing:
         if len(r) >= 7 and str(r[1]).strip() == race_date:
@@ -435,21 +457,64 @@ def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: 
                 rno = int(r[2])
             except (ValueError, TypeError):
                 continue
+            uid = str(r[0]).strip()
             ts = str(r[4]).strip()
+            w_map = parse_win_map_from_cell(r[6])
+            if not w_map:
+                continue
+            if uid.endswith("_OPEN"):
+                open_by_race[rno] = (ts, w_map, True)
+            elif rno not in open_by_race or (not open_by_race[rno][2] and ts < open_by_race[rno][0]):
+                open_by_race[rno] = (ts, w_map, False)
             if rno not in prev_by_race or ts >= prev_by_race[rno][0]:
-                prev_by_race[rno] = (ts, parse_win_map_from_cell(r[6]))
+                prev_by_race[rno] = (ts, w_map)
 
     new_rows = []
     for r_no in range(1, max_race + 1):
+        open_info = open_by_race.get(r_no)
+        open_map = open_info[1] if open_info else None
         prev_map = prev_by_race[r_no][1] if r_no in prev_by_race else None
-        row = scrape_race_odds_snapshot(page, race_date, racecourse, r_no, r1_dt, prev_map)
-        if row:
-            new_rows.append(row)
+
+        if not open_info:
+            # 首次抓到該場賠率：建立鎖定不覆寫的 OPEN 開盤基準列，並同步建立 LATEST 列
+            row_open = scrape_race_odds_snapshot(
+                page, race_date, racecourse, r_no, r1_dt, prev_win_map=None, open_win_map=None, uid_suffix="OPEN"
+            )
+            if row_open:
+                new_rows.append(row_open)
+                row_latest = list(row_open)
+                yyyymmdd = race_date.replace("/", "").replace("-", "")
+                row_latest[0] = f"{yyyymmdd}_R{r_no}_LATEST"
+                new_rows.append(row_latest)
+        else:
+            # 若舊資料只有單筆（未有 _OPEN 標記），先將最早一筆升級鎖存為 _OPEN
+            if not open_info[2]:
+                for r in existing:
+                    if len(r) >= 7 and str(r[1]).strip() == race_date and str(r[2]).strip() == str(r_no):
+                        saved_open = list(r[:len(SCHEMAS["賠率走勢與彩池快照"])])
+                        while len(saved_open) < len(SCHEMAS["賠率走勢與彩池快照"]):
+                            saved_open.append("")
+                        yyyymmdd = race_date.replace("/", "").replace("-", "")
+                        saved_open[0] = f"{yyyymmdd}_R{r_no}_OPEN"
+                        new_rows.append(saved_open)
+                        break
+            row_latest = scrape_race_odds_snapshot(
+                page,
+                race_date,
+                racecourse,
+                r_no,
+                r1_dt,
+                prev_win_map=prev_map,
+                open_win_map=open_map,
+                uid_suffix="LATEST",
+            )
+            if row_latest:
+                new_rows.append(row_latest)
 
     if new_rows:
-        # 依複合鍵 (賽日=col 1, 場次=col 2) 覆蓋寫入，每個賽日每場僅保留最新 1 筆快照
-        upsert_sheet_rows_by_composite_key(ws_odds, (1, 2), new_rows, sort_fn=odds_sort_key, preserve_nonempty=False)
-        print(f"彩池賠率快照覆蓋更新完成：共 {len(new_rows)}/{max_race} 場（每賽日每場僅保留最新 1 筆）。")
+        # 依 odds_uid (col 0) upsert：保留每場 OPEN 開盤基準 + LATEST 最新快照，不再抹殺累積落飛
+        upsert_sheet_rows(ws_odds, 0, new_rows, sort_fn=odds_sort_key, preserve_nonempty=False)
+        print(f"彩池賠率快照更新完成：寫入 {len(new_rows)} 列（保留每場 OPEN 開盤基準 + LATEST 最新異動對比）。")
     else:
         print(f"賽日 {race_date} 彩池尚未開售或暫無賠率數據。")
 
@@ -476,16 +541,18 @@ def scrape_course_standards_and_records(page) -> list:
     safe_goto(page, url, wait_table_ms=10000)
     page.wait_for_timeout(1500)
 
+    # 逐個分頁點擊並即時收集每次 DOM 快照，避免 SPA 切換分頁卸載舊表格導致分段時間空白
+    html_snapshots = [page.content()]
     for tab_txt in ("跑道標準時間", "班次紀錄時間", "參考分段時間"):
         try:
             loc = page.locator(f"text={tab_txt}").first
-            if loc.is_visible(timeout=1000):
+            if loc.is_visible(timeout=1200):
                 loc.click()
-                page.wait_for_timeout(500)
+                page.wait_for_timeout(900)
+                html_snapshots.append(page.content())
         except Exception:
             pass
 
-    soup = BeautifulSoup(page.content(), "html.parser")
     now_str = datetime.now(HKT).strftime("%Y-%m-%d %H:%M")
     records_map = {}
 
@@ -498,102 +565,108 @@ def scrape_course_standards_and_records(page) -> list:
             }
         return records_map[key]
 
-    matrix_tables = []
-    for tbl in soup.find_all("table"):
-        txt = tbl.get_text(" ", strip=True)
-        if "沙田草地跑道" in txt and "跑馬地草地跑道" in txt and "分級賽" in txt:
-            prev_text = ""
-            prev_el = tbl.find_previous(["h1", "h2", "h3", "h4", "div", "p"])
-            if prev_el:
-                prev_text = prev_el.get_text(" ", strip=True)
-            is_record = "班次紀錄" in prev_text or (len(matrix_tables) == 1 and "跑道標準" not in prev_text)
-            matrix_tables.append((is_record, tbl))
-
     class_cols = ["分級賽", "第一班", "第二班", "第三班", "第四班", "第五班", "新馬賽"]
-    for is_record, tbl in matrix_tables:
-        current_track = ""
-        for tr in tbl.find_all("tr"):
-            tds = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
-            if not tds or "分級賽" in tds:
-                continue
-            if tds[0] in ("沙田草地跑道", "跑馬地草地跑道", "沙田全天候跑道"):
-                current_track = tds[0]
-                rest = tds[1:]
-            else:
-                rest = tds
-            if not current_track or len(rest) < 2 or not rest[0].isdigit():
-                continue
-            dist = rest[0]
-            vals = rest[1:]
-            for idx, cls in enumerate(class_cols):
-                if idx < len(vals):
-                    val = vals[idx].strip()
-                    if val and val != "-":
-                        rec = ensure_rec(current_track, dist, cls)
-                        if is_record:
-                            rec["rec_time"] = val
-                        else:
-                            rec["std_time"] = val
 
-    current_sec_track = "沙田草地跑道"
-    for el in soup.find_all(["h1", "h2", "h3", "h4", "div", "span", "table"]):
-        if el.name != "table":
-            t = el.get_text(" ", strip=True)
-            if t in ("沙田草地跑道", "跑馬地草地跑道", "沙田全天候跑道"):
-                current_sec_track = t
-            continue
+    for snap_html in html_snapshots:
+        soup = BeautifulSoup(snap_html, "html.parser")
+        matrix_tables = []
+        for tbl in soup.find_all("table"):
+            txt = tbl.get_text(" ", strip=True)
+            if "沙田草地跑道" in txt and "跑馬地草地跑道" in txt and "分級賽" in txt:
+                prev_text = ""
+                prev_el = tbl.find_previous(["h1", "h2", "h3", "h4", "div", "p"])
+                if prev_el:
+                    prev_text = prev_el.get_text(" ", strip=True)
+                is_record = "班次紀錄" in prev_text or (len(matrix_tables) == 1 and "跑道標準" not in prev_text)
+                matrix_tables.append((is_record, tbl))
 
-        trs = el.find_all("tr")
-        if len(trs) < 2:
-            continue
-        hdrs = [c.get_text(" ", strip=True) for c in trs[0].find_all(["th", "td"])]
-        if not any("400米-終點" in h for h in hdrs) or not any("標準時間" in h for h in hdrs):
-            continue
+        for is_record, tbl in matrix_tables:
+            current_track = ""
+            for tr in tbl.find_all("tr"):
+                tds = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
+                if not tds or "分級賽" in tds:
+                    continue
+                if tds[0] in ("沙田草地跑道", "跑馬地草地跑道", "沙田全天候跑道"):
+                    current_track = tds[0]
+                    rest = tds[1:]
+                else:
+                    rest = tds
+                if not current_track or len(rest) < 2 or not rest[0].isdigit():
+                    continue
+                dist = rest[0]
+                vals = rest[1:]
+                for idx, cls in enumerate(class_cols):
+                    if idx < len(vals):
+                        val = vals[idx].strip()
+                        if val and val != "-":
+                            rec = ensure_rec(current_track, dist, cls)
+                            if is_record and not rec["rec_time"]:
+                                rec["rec_time"] = val
+                            elif not is_record and not rec["std_time"]:
+                                rec["std_time"] = val
 
-        seg_headers = [h for h in hdrs[3:] if h]
-        current_dist = ""
-        for tr in trs[1:]:
-            tds = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
-            if not tds:
-                continue
-            if tds[0].isdigit():
-                current_dist = tds[0]
-                cls_raw = tds[1] if len(tds) > 1 else ""
-                std_t = tds[2] if len(tds) > 2 else ""
-                seg_vals = [x for x in tds[3:] if x]
-            else:
-                cls_raw = tds[0]
-                std_t = tds[1] if len(tds) > 1 else ""
-                seg_vals = [x for x in tds[2:] if x]
-
-            cls = normalize_class_label(cls_raw)
-            if not current_dist or not cls or std_t in ("", "-"):
+        current_sec_track = "沙田草地跑道"
+        for el in soup.find_all(["h1", "h2", "h3", "h4", "div", "span", "table"]):
+            if el.name != "table":
+                t = el.get_text(" ", strip=True)
+                if t in ("沙田草地跑道", "跑馬地草地跑道", "沙田全天候跑道"):
+                    current_sec_track = t
                 continue
 
-            rec = ensure_rec(current_sec_track, current_dist, cls)
-            if not rec["std_time"]:
-                rec["std_time"] = std_t
+            trs = el.find_all("tr")
+            if len(trs) < 2:
+                continue
+            hdrs = [c.get_text(" ", strip=True) for c in trs[0].find_all(["th", "td"])]
+            has_400_hdr = any(("400米" in h or "最後400" in h) for h in hdrs)
+            has_std_hdr = any(("標準時間" in h or "參考時間" in h) for h in hdrs)
+            if not (has_400_hdr and has_std_hdr):
+                continue
 
-            paired = []
-            if len(seg_vals) >= len(seg_headers) and seg_headers:
-                aligned_vals = seg_vals[-len(seg_headers):]
-                for sh, sv in zip(seg_headers, aligned_vals):
-                    if sv and sv != "-":
-                        paired.append(f"{sh}:{sv}")
-            else:
-                for sv in seg_vals:
-                    if sv and sv != "-":
-                        paired.append(sv)
+            seg_headers = [h for h in hdrs[3:] if h]
+            current_dist = ""
+            for tr in trs[1:]:
+                tds = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
+                if not tds:
+                    continue
+                if tds[0].isdigit():
+                    current_dist = tds[0]
+                    cls_raw = tds[1] if len(tds) > 1 else ""
+                    std_t = tds[2] if len(tds) > 2 else ""
+                    seg_vals = [x for x in tds[3:] if x]
+                else:
+                    cls_raw = tds[0]
+                    std_t = tds[1] if len(tds) > 1 else ""
+                    seg_vals = [x for x in tds[2:] if x]
 
-            if len(seg_vals) >= 1 and seg_vals[-1] != "-":
-                rec["sec_last_400"] = seg_vals[-1]
-            if len(seg_vals) >= 2 and seg_vals[-2] != "-":
-                rec["sec_800_400"] = seg_vals[-2]
-            if len(paired) > 2:
-                rec["early_segs"] = " | ".join(paired[:-2])
-            elif paired:
-                rec["early_segs"] = paired[0]
-            rec["all_segs"] = " | ".join(paired)
+                cls = normalize_class_label(cls_raw)
+                if not current_dist or not cls or std_t in ("", "-"):
+                    continue
+
+                rec = ensure_rec(current_sec_track, current_dist, cls)
+                if not rec["std_time"]:
+                    rec["std_time"] = std_t
+
+                paired = []
+                if len(seg_vals) >= len(seg_headers) and seg_headers:
+                    aligned_vals = seg_vals[-len(seg_headers):]
+                    for sh, sv in zip(seg_headers, aligned_vals):
+                        if sv and sv != "-":
+                            paired.append(f"{sh}:{sv}")
+                else:
+                    for sv in seg_vals:
+                        if sv and sv != "-":
+                            paired.append(sv)
+
+                if len(seg_vals) >= 1 and seg_vals[-1] != "-":
+                    rec["sec_last_400"] = seg_vals[-1]
+                if len(seg_vals) >= 2 and seg_vals[-2] != "-":
+                    rec["sec_800_400"] = seg_vals[-2]
+                if len(paired) > 2:
+                    rec["early_segs"] = " | ".join(paired[:-2])
+                elif paired:
+                    rec["early_segs"] = paired[0]
+                if paired:
+                    rec["all_segs"] = " | ".join(paired)
 
     track_code_map = {
         "沙田草地跑道": "ST_TURF",
@@ -620,11 +693,61 @@ def scrape_course_standards_and_records(page) -> list:
     return rows
 
 
+def enrich_course_standards_from_runs(ctime_rows: list, runs_vals: list) -> tuple[list, int]:
+    """若官方頁未公開參考分段（導致 K:標準末400秒數 空白），自動以《歷季賽績庫》同馬場同途程同班次好地前3名中位數回填。"""
+    if not ctime_rows or len(runs_vals) < 2:
+        return ctime_rows, 0
+
+    buckets = {}
+    for r in runs_vals[1:]:
+        if len(r) < 24:
+            continue
+        plc_digits = re.sub(r"[^\d]", "", str(r[7]))
+        if not plc_digits or int(plc_digits) > 3:
+            continue
+        going = str(r[10]).strip()
+        if going and not any(g in going for g in ("好地", "好至快", "正常")):
+            continue
+        trk_raw = str(r[8])
+        if "全天候" in trk_raw or "泥" in trk_raw:
+            trk_name = "沙田全天候跑道"
+        elif "跑馬地" in trk_raw or "谷" in trk_raw:
+            trk_name = "跑馬地草地跑道"
+        else:
+            trk_name = "沙田草地跑道"
+        dist = str(r[9]).strip()
+        cls = normalize_class_label(str(r[11]).strip())
+        try:
+            l400 = float(str(r[23]).strip())
+        except ValueError:
+            continue
+        if dist.isdigit() and 20.5 <= l400 <= 26.8:
+            buckets.setdefault((trk_name, int(dist), cls), []).append(l400)
+
+    filled = 0
+    for row in ctime_rows:
+        while len(row) < 13:
+            row.append("")
+        if not str(row[10]).strip():
+            key = (str(row[1]).strip(), parse_int(row[2]), str(row[3]).strip())
+            samples = sorted(buckets.get(key, []))
+            if len(samples) >= 3:
+                mid = len(samples) // 2
+                med_val = samples[mid] if len(samples) % 2 == 1 else (samples[mid - 1] + samples[mid]) / 2.0
+                row[10] = f"{med_val:.2f}"
+                if not str(row[11]).strip():
+                    row[11] = f"好地三甲實戰中位數(n={len(samples)})"
+                filled += 1
+    return ctime_rows, filled
+
+
 # ==========================================
 # 3. 天氣與風向風速監測模組 (WindTracker)
 # ==========================================
 
-def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=None) -> list:
+def scrape_windtracker_snapshot(
+    page, race_date: str, racecourse: str, r1_dt=None, card_hints: dict = None
+) -> list:
     url = "https://racing.hkjc.com/zh-hk/local/info/windtracker"
     page.goto(url, wait_until="domcontentloaded", timeout=45000)
     page.wait_for_timeout(2500)
@@ -642,6 +765,7 @@ def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=Non
     raw_text = soup.get_text("\n", strip=True)
     lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
     flat_text = " ".join(lines)
+    card_hints = card_hints or {}
 
     now_hkt = datetime.now(HKT)
     yyyymmdd = race_date.replace("/", "").replace("-", "")
@@ -653,18 +777,40 @@ def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=Non
     m_upd = re.search(r"最後更新\s*[：:]\s*([^\n]+)", raw_text)
     official_upd = m_upd.group(1).strip() if m_upd else ""
 
-    m_rail = re.search(r'(草地\s*[,，\-－]?\s*["「『“\']?[ABC](?:\+[23])?["」』”\']?\s*賽道|全天候跑道)', flat_text)
-    rail_info = m_rail.group(1).strip() if m_rail else ""
+    # 支援混跑日同時擷取「草地移欄（含向後移欄）」與「全天候跑道」雙軌資訊
+    rail_tokens = []
+    turf_detail = extract_track_detail(flat_text, racecourse=racecourse, prefer_turf=True)
+    if not turf_detail and card_hints.get("turf_rail"):
+        turf_detail = card_hints["turf_rail"]
+    if turf_detail:
+        rail_tokens.append(turf_detail)
+    if "全天候跑道" in flat_text or card_hints.get("has_awt"):
+        rail_tokens.append("全天候跑道")
+    rail_info = " + ".join(rail_tokens)
 
-    turf_going, awt_going, penetrometer, moisture = "--", "--", "--", "--"
+    turf_going = card_hints.get("turf_going") or "--"
+    awt_going = card_hints.get("awt_going") or "--"
+    penetrometer, moisture = "--", "--"
 
-    m_turf = re.search(r"草地.{0,40}?場地\s*[：:]?\s*(好至快地|好地|好至黏地|黏地|軟地|重地|--)", flat_text)
+    m_turf = re.search(
+        r"草地(?:(?!全天候).){0,100}?(?:場地狀況|場地|掛牌)\s*[：:]?\s*(好至快地|快地|好地|好至黏地|黏地|軟地|重地)",
+        flat_text,
+    )
     if m_turf:
         turf_going = m_turf.group(1)
 
-    m_awt = re.search(r"全天候跑道.{0,40}?場地\s*[：:]?\s*(好地|濕慢|濕快|正常|--)", flat_text)
+    m_awt = re.search(
+        r"全天候跑道.{0,80}?(?:場地狀況|場地|掛牌)\s*[：:]?\s*(好地|濕慢|濕快|正常|慢地)",
+        flat_text,
+    )
     if m_awt:
         awt_going = m_awt.group(1)
+
+    # 若排位頁面無混跑而只有單一場地掛牌字樣，補齊草地掛牌
+    if turf_going == "--" and turf_detail:
+        m_any_going = re.search(r"場地狀況\s*[：:]?\s*(好至快地|快地|好地|好至黏地|黏地|軟地)", flat_text)
+        if m_any_going:
+            turf_going = m_any_going.group(1)
 
     m_pen = re.search(r"(?:度地儀指數|硬度計指數|硬度指數)\s*[：:]?\s*(\d+\.\d+|--)", flat_text)
     if m_pen:
@@ -690,21 +836,41 @@ def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=Non
     gusts = []
     main_dir = ""
 
-    dir_pattern = re.compile(r"(東北偏東|東北偏北|東南偏東|東南偏南|西南偏西|西南偏南|西北偏西|西北偏北|東北|東南|西南|西北|東風|南風|西風|北風|偏東|偏南|偏西|偏北)")
+    dir_pattern = re.compile(
+        r"(東北偏東|東北偏北|東南偏東|東南偏南|西南偏西|西南偏南|西北偏西|西北偏北|東北|東南|西南|西北|東風|南風|西風|北風|偏東|偏南|偏西|偏北)"
+    )
+    # 關鍵修復：嚴格排除網頁底部的靜態「風力等級圖例」（如「強風: 41 - 62 公里/小時」），防止永遠誤報 41/62 km/h 假強風
+    legend_range_re = re.compile(r"\b\d{1,3}\s*[-–—~至]\s*\d{1,3}\s*(?:km/h|公里)", re.I)
+    legend_kw = ("風力等級", "圖例", "烈風", "暴風", "颶風", "清勁", "和緩", "輕微", "無風", "蒲福")
+
     for i, ln in enumerate(lines):
-        window = " ".join(lines[max(0, i - 1):min(len(lines), i + 4)])
-        if ("km/h" in ln.lower() or "公里" in ln) and len(ln) < 40:
+        if legend_range_re.search(ln) or any(kw in ln for kw in legend_kw):
+            continue
+        if ("km/h" in ln.lower() or "公里" in ln) and len(ln) < 48:
+            window_lines = [
+                w_ln for w_ln in lines[max(0, i - 1):min(len(lines), i + 3)]
+                if not legend_range_re.search(w_ln) and not any(kw in w_ln for kw in legend_kw)
+            ]
+            window = " ".join(window_lines)
+            if not window or re.search(r"\b41\b.*\b62\b", window):
+                continue
+
             m_d = dir_pattern.search(window)
             d_txt = m_d.group(1) if m_d else ""
             if d_txt and not main_dir:
                 main_dir = d_txt
 
-            nums = [int(x) for x in re.findall(r"\b(\d{1,3})\b", window)]
-            spd = nums[0] if nums else None
-            gst = nums[1] if len(nums) > 1 else None
-            if spd is not None and spd <= 150:
+            # 只從當前測風讀數行或緊鄰陣風行提取真實風速
+            spd_matches = [
+                int(x) for x in re.findall(r"(\d{1,3})\s*(?:km/h|公里)", window, flags=re.I)
+            ]
+            if not spd_matches:
+                continue
+            spd = spd_matches[0]
+            gst = spd_matches[1] if len(spd_matches) > 1 else None
+            if 0 < spd <= 130:
                 speeds.append(spd)
-            if gst is not None and gst <= 200:
+            if gst is not None and spd <= gst <= 180:
                 gusts.append(gst)
 
             m_loc = re.search(r"(\d{3,4}米[^\s]*|直路|對面直路|終點|轉彎|看台)", window)
@@ -723,14 +889,14 @@ def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=Non
     if max_spd or max_gst:
         straight_wind = f"{main_dir} 風速{max_spd}km/h" + (f" (陣風{max_gst}km/h)" if max_gst else "")
     else:
-        straight_wind = f"{main_dir} (風速數值未更新)"
+        straight_wind = f"{main_dir} (賽前測風儀未開)"
 
-    if max_spd >= 15 or max_gst >= 25:
+    if max_spd >= 25 or max_gst >= 40:
         wind_grade = "強風/清勁(顯著影響步速與遮擋)"
-    elif max_spd >= 10 or max_gst >= 18:
-        wind_grade = "和緩風(留意直路風向)"
+    elif max_spd >= 15 or max_gst >= 25:
+        wind_grade = "和緩至清勁風(留意直路風向)"
     else:
-        wind_grade = "微風(影響輕微)"
+        wind_grade = "微風/未開測(風阻影響輕微)"
 
     notes_parts = []
     if rail_info:
@@ -743,7 +909,7 @@ def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=Non
         weather_uid, race_date, racecourse, capture_str, mins_to_r1,
         turf_going, awt_going, penetrometer, moisture, weather_summary,
         straight_wind, wind_grade,
-        " | ".join(sector_details[:6]) if sector_details else "尚未有分點讀數",
+        " | ".join(sector_details[:6]) if sector_details else "尚未有實測分點讀數",
         "｜".join(notes_parts)
     ]
 
@@ -752,16 +918,87 @@ def scrape_windtracker_snapshot(page, race_date: str, racecourse: str, r1_dt=Non
 # 4. 排位、PDF、晨操、試閘、賽績與競賽事件模組
 # ==========================================
 
-def extract_track_detail(text: str) -> str:
-    if "全天候跑道" in text:
+def extract_track_detail(text: str, racecourse: str = "", prefer_turf: bool = False) -> str:
+    """提取完整跑道與移欄資訊（支援逗號分隔、NA/NB 短直路及保留『向後移欄』字樣）。"""
+    s = str(text or "")
+    if not prefer_turf and "全天候跑道" in s and "草地" not in s:
         return "全天候跑道"
-    m = re.search(r'草地\s*[-－–]?\s*["「『“\']?\s*([ABC](?:\+[23])?)\s*["」』”\']?\s*賽道', text)
+
+    m = re.search(
+        r'草\s*地\s*[,，\-－–]?\s*["「『“\']?\s*(N?[ABC](?:\+[23])?)\s*["」』”\']?\s*(?:賽\s*道)?'
+        r'(?:\s*[,，\-－–(（]?\s*(向後移欄)\s*[)）]?)?',
+        s,
+        flags=re.I,
+    )
     if m:
-        return f'草地"{m.group(1)}"賽道'
+        rail = m.group(1).upper().replace(" ", "")
+        wb = bool(m.group(2)) or ("向後移欄" in s) or (
+            racecourse.upper() == "HV" and rail in ("B", "B+2", "B+3", "C", "C+3")
+        )
+        suffix = "-向後移欄" if wb else ""
+        return f'草地"{rail}"賽道{suffix}'
+
+    if not prefer_turf and "全天候跑道" in s:
+        return "全天候跑道"
     return ""
 
 
-def parse_starter_pdf_structured(session: requests.Session, race_date: str, race_no: int, runners: list):
+def normalize_record_format(rec_str: str) -> str:
+    """將 4 段式 '3-3-7-53' 或含空格 '48 (3-4-5-2-34)' 統一正規化為無空格 '總(冠-亞-季-...)' 格式。"""
+    s = re.sub(r"\s+", "", str(rec_str or "")).strip()
+    if not s:
+        return ""
+    if re.match(r"^\d+\(\d+(?:-\d+){2,4}\)$", s):
+        return s
+    m4 = re.match(r"^(\d+)-(\d+)-(\d+)-(\d+)$", s)
+    if m4:
+        w, p2, p3, tot = (int(m4.group(i)) for i in range(1, 5))
+        if tot >= (w + p2 + p3):
+            return f"{tot}({w}-{p2}-{p3}-0-{tot - w - p2 - p3})"
+    return s
+
+
+def compute_fallback_records_from_runs(runs: list, latest_season: str = "") -> dict:
+    """當排位 PDF 未提供（如賽後入庫或初建檔）時，由歷季賽績列自動統計統一格式的戰績，避免 P-W 欄留空。"""
+    def fmt_bucket(items: list) -> str:
+        if not items:
+            return "0(0-0-0-0-0)"
+        w = p2 = p3 = p4 = 0
+        for r in items:
+            plc = parse_int(re.sub(r"[^\d]", "", str(r[7])))
+            if plc == 1:
+                w += 1
+            elif plc == 2:
+                p2 += 1
+            elif plc == 3:
+                p3 += 1
+            elif plc == 4:
+                p4 += 1
+        tot = len(items)
+        unp = max(0, tot - w - p2 - p3 - p4)
+        return f"{tot}({w}-{p2}-{p3}-{p4}-{unp})"
+
+    valid_runs = [r for r in runs if len(r) >= 12 and parse_int(re.sub(r"[^\d]", "", str(r[7])))]
+    if not valid_runs:
+        return {}
+
+    season_tag = latest_season or str(valid_runs[0][4]).strip()
+    return {
+        "hk_total": fmt_bucket(valid_runs),
+        "season_rec": fmt_bucket([r for r in valid_runs if str(r[4]).strip() == season_tag]),
+        "st_rec": fmt_bucket([r for r in valid_runs if "田" in str(r[8]) and "全天候" not in str(r[8]) and "泥" not in str(r[8])]),
+        "hv_rec": fmt_bucket([r for r in valid_runs if "谷" in str(r[8]) or "跑馬地" in str(r[8])]),
+        "awt_rec": fmt_bucket([r for r in valid_runs if "全天候" in str(r[8]) or "泥" in str(r[8])]),
+        "gf_rec": fmt_bucket([r for r in valid_runs if "快" in str(r[10])]),
+        "g_rec": fmt_bucket([r for r in valid_runs if str(r[10]).strip() in ("好", "好地", "正常")]),
+        "gy_rec": fmt_bucket([r for r in valid_runs if "黏" in str(r[10])]),
+        "s_rec": fmt_bucket([r for r in valid_runs if "軟" in str(r[10]) or "爛" in str(r[10]) or "重" in str(r[10])]),
+    }
+
+
+def parse_starter_pdf_structured(
+    session: requests.Session, race_date: str, race_no: int, runners: list, racecourse: str = ""
+):
     yyyymmdd = race_date.replace("/", "").replace("-", "")
     pdf_url = f"https://racing.hkjc.com/racing/content/PDF/RaceCard/{yyyymmdd}_starter_r{race_no}_chi.pdf"
     race_meta = {"race_class": "", "distance": "", "course_detail": ""}
@@ -777,14 +1014,14 @@ def parse_starter_pdf_structured(session: requests.Session, race_date: str, race
         raw_text = "\n".join(p.extract_text() or "" for p in reader.pages)
         clean_text = re.sub(r"[ \t]+", " ", raw_text)
 
-        header_zone = clean_text[:550]
+        header_zone = clean_text[:650]
         m_cls = re.search(r"(第[一二三四五]班|新馬賽|一級賽|二級賽|三級賽|四歲馬經典賽事)", header_zone)
         if m_cls:
             race_meta["race_class"] = m_cls.group(1)
         m_dist = re.search(r"(\d{3,4})\s*米", header_zone)
         if m_dist:
             race_meta["distance"] = int(m_dist.group(1))
-        race_meta["course_detail"] = extract_track_detail(header_zone)
+        race_meta["course_detail"] = extract_track_detail(header_zone, racecourse=racecourse)
 
         anchors = []
         for it in runners:
@@ -801,9 +1038,16 @@ def parse_starter_pdf_structured(session: requests.Session, race_date: str, race
 
         anchors.sort(key=lambda x: x[0])
 
-        def extract_kv(text: str, pattern: str) -> str:
-            m = re.search(pattern, text)
-            return m.group(1).strip() if m else ""
+        # 修復 PDF 雙位數出賽括號前空格（如 '48 (3-4-5-2-34)' 被舊正則截成 '48'）
+        def extract_rec(text: str, label_pattern: str) -> str:
+            m = re.search(
+                rf"{label_pattern}\s*[：:]\s*(\d+\s*\(\s*\d+(?:-\d+){{2,4}}\s*\)|\d+(?:-\d+){{2,4}}|-)",
+                text,
+            )
+            if not m:
+                return ""
+            val = re.sub(r"\s+", "", m.group(1))
+            return "" if val == "-" else normalize_record_format(val)
 
         for idx, (start_pos, bno) in enumerate(anchors):
             end_pos = anchors[idx + 1][0] if idx + 1 < len(anchors) else len(clean_text)
@@ -834,22 +1078,22 @@ def parse_starter_pdf_structured(session: requests.Session, race_date: str, race
                 "sex_color": sex_color,
                 "dam": dam,
                 "wins_summary": wins_summary,
-                "pre_import": extract_kv(flat, r"進口前\s*[：:]\s*([^\s]+)"),
-                "hk_total": extract_kv(flat, r"本會賽績\s*[：:]\s*([^\s]+)"),
-                "season_rec": extract_kv(flat, r"\b\d{2}/\d{2}\s*[：:]\s*([^\s]+)"),
-                "st_rec": extract_kv(flat, r"(?:^|\s)田\s*[：:]\s*([^\s]+)"),
-                "hv_rec": extract_kv(flat, r"(?:^|\s)谷\s*[：:]\s*([^\s]+)"),
-                "awt_rec": extract_kv(flat, r"(?:^|\s)泥\s*[：:]\s*([^\s]+)"),
-                "dist_rec": extract_kv(flat, r"(?:^|\s)同程\s*[：:]\s*([^\s]+)"),
-                "cd_rec": extract_kv(flat, r"同場同程\s*[：:]\s*([^\s]+)"),
-                "class_rec": extract_kv(flat, r"同級別\s*[：:]\s*([^\s]+)"),
-                "jockey_rec": extract_kv(flat, r"(?:^|\s)同騎\s*[：:]\s*([^\s]+)"),
-                "jt_rec": extract_kv(flat, r"同騎練\s*[：:]\s*([^\s]+)"),
-                "gf_rec": extract_kv(flat, r"快地\s*[：:]\s*([^\s]+)"),
-                "g_rec": extract_kv(flat, r"好地\s*[：:]\s*([^\s]+)"),
-                "gy_rec": extract_kv(flat, r"黏地\s*[：:]\s*([^\s]+)"),
-                "s_rec": extract_kv(flat, r"軟/爛地\s*[：:]\s*([^\s]+)"),
-                "fresh_rec": extract_kv(flat, r"久休復出\s*[：:]\s*([^\s]+)")
+                "pre_import": extract_rec(flat, r"進口前"),
+                "hk_total": extract_rec(flat, r"本會賽績"),
+                "season_rec": extract_rec(flat, r"\b\d{2}/\d{2}"),
+                "st_rec": extract_rec(flat, r"(?:^|\s)田"),
+                "hv_rec": extract_rec(flat, r"(?:^|\s)谷"),
+                "awt_rec": extract_rec(flat, r"(?:^|\s)泥"),
+                "dist_rec": extract_rec(flat, r"(?:^|\s)同程"),
+                "cd_rec": extract_rec(flat, r"同場同程"),
+                "class_rec": extract_rec(flat, r"同級別"),
+                "jockey_rec": extract_rec(flat, r"(?:^|\s)同騎"),
+                "jt_rec": extract_rec(flat, r"同騎練"),
+                "gf_rec": extract_rec(flat, r"快地"),
+                "g_rec": extract_rec(flat, r"好地"),
+                "gy_rec": extract_rec(flat, r"黏地"),
+                "s_rec": extract_rec(flat, r"軟/爛地"),
+                "fresh_rec": extract_rec(flat, r"久休復出")
             }
 
         print(f"第 {race_no} 場排位 PDF 解析完成：{len(stats_by_brand)} 駒。")
@@ -864,8 +1108,8 @@ def parse_racecard_page(page, url: str, default_course: str, race_no: int):
     soup = BeautifulSoup(page.content(), "html.parser")
 
     full_text = soup.get_text(" ", strip=True)
-    m_zone = re.search(rf"第\s*{race_no}\s*場(.{{0,400}})", full_text)
-    header_snippet = m_zone.group(1) if m_zone else full_text[:550]
+    m_zone = re.search(rf"第\s*{race_no}\s*場(.{{0,450}})", full_text)
+    header_snippet = m_zone.group(1) if m_zone else full_text[:650]
 
     dist_m = re.search(r"(\d{3,4})\s*米", header_snippet)
     distance = int(dist_m.group(1)) if dist_m else ""
@@ -873,8 +1117,11 @@ def parse_racecard_page(page, url: str, default_course: str, race_no: int):
     class_m = re.search(r"(第[一二三四五]班|新馬賽|一級賽|二級賽|三級賽|四歲馬經典賽事)", header_snippet)
     race_class = class_m.group(1) if class_m else ""
 
-    trk = extract_track_detail(header_snippet)
+    trk = extract_track_detail(header_snippet, racecourse=default_course)
     course_label = f"{default_course} ({trk})" if trk else default_course
+
+    going_m = re.search(r"場地狀況\s*[：:]?\s*(好至快地|快地|好地|好至黏地|黏地|軟地|重地|濕慢|濕快|正常)", header_snippet)
+    going_hint = going_m.group(1) if going_m else ""
 
     col_map = {}
     target_table = None
@@ -943,6 +1190,8 @@ def parse_racecard_page(page, url: str, default_course: str, race_no: int):
 
     return {
         "course_label": course_label,
+        "course_detail": trk,
+        "going_hint": going_hint,
         "distance": distance,
         "race_class": race_class,
         "runners": runners
@@ -1077,40 +1326,6 @@ def fetch_horse_profile_runs_and_trials(
         else ("PP" if "自購馬" in raw_import else raw_import)
     )
 
-    hk_total_pdf = pdf_info.get("hk_total", "")
-    hk_total_html = meta.get("冠-亞-季-總出賽次數*", meta.get("冠-亞-季-總出賽次數", ""))
-    hk_total_final = hk_total_pdf if "(" in hk_total_pdf else (hk_total_html or hk_total_pdf)
-
-    now_str = datetime.now(HKT).strftime("%Y-%m-%d %H:%M")
-
-    profile = [
-        horse_id, brand_no, name_zh,
-        pdf_info.get("eng_name", ""),
-        import_type,
-        meta.get("出生地/馬齡", ""),
-        pdf_info.get("sex_color") or meta.get("毛色/性別", ""),
-        meta.get("父系", ""),
-        pdf_info.get("dam") or meta.get("母系", ""),
-        meta.get("外祖父", ""),
-        meta.get("練馬師", ""),
-        parse_int(meta.get("現時評分")),
-        parse_int(meta.get("季初評分")),
-        pdf_info.get("pre_import", ""),
-        hk_total_final,
-        pdf_info.get("season_rec", ""),
-        pdf_info.get("st_rec", ""),
-        pdf_info.get("hv_rec", ""),
-        pdf_info.get("awt_rec", ""),
-        pdf_info.get("gf_rec", ""),
-        pdf_info.get("g_rec", ""),
-        pdf_info.get("gy_rec", ""),
-        pdf_info.get("s_rec", ""),
-        pdf_info.get("fresh_rec", ""),
-        pdf_info.get("wins_summary", ""),
-        display_url,
-        now_str
-    ]
-
     runs = []
     current_season = ""
     seen_seasons = []
@@ -1143,6 +1358,43 @@ def fetch_horse_profile_runs_and_trials(
                         parse_int(tds[16]), tds[17], "", "", "", "", "", ""
                     ])
             break
+
+    fb_rec = compute_fallback_records_from_runs(runs, seen_seasons[0] if seen_seasons else "")
+    hk_total_pdf = normalize_record_format(pdf_info.get("hk_total", ""))
+    hk_total_html = normalize_record_format(
+        meta.get("冠-亞-季-總出賽次數*", meta.get("冠-亞-季-總出賽次數", ""))
+    )
+    hk_total_final = hk_total_pdf if "(" in hk_total_pdf else (hk_total_html or fb_rec.get("hk_total", ""))
+
+    now_str = datetime.now(HKT).strftime("%Y-%m-%d %H:%M")
+
+    profile = [
+        horse_id, brand_no, name_zh,
+        pdf_info.get("eng_name", ""),
+        import_type,
+        meta.get("出生地/馬齡", ""),
+        pdf_info.get("sex_color") or meta.get("毛色/性別", ""),
+        meta.get("父系", ""),
+        pdf_info.get("dam") or meta.get("母系", ""),
+        meta.get("外祖父", ""),
+        meta.get("練馬師", ""),
+        parse_int(meta.get("現時評分")),
+        parse_int(meta.get("季初評分")),
+        pdf_info.get("pre_import", ""),
+        hk_total_final,
+        pdf_info.get("season_rec") or fb_rec.get("season_rec", ""),
+        pdf_info.get("st_rec") or fb_rec.get("st_rec", ""),
+        pdf_info.get("hv_rec") or fb_rec.get("hv_rec", ""),
+        pdf_info.get("awt_rec") or fb_rec.get("awt_rec", ""),
+        pdf_info.get("gf_rec") or fb_rec.get("gf_rec", ""),
+        pdf_info.get("g_rec") or fb_rec.get("g_rec", ""),
+        pdf_info.get("gy_rec") or fb_rec.get("gy_rec", ""),
+        pdf_info.get("s_rec") or fb_rec.get("s_rec", ""),
+        pdf_info.get("fresh_rec", ""),
+        pdf_info.get("wins_summary", ""),
+        display_url,
+        now_str
+    ]
 
     trials = fetch_horse_trials(session, horse_id, name_zh, limit=8)
     return profile, runs, trials
@@ -1561,8 +1813,90 @@ def backfill_results_and_sectionals(ws_runs, page, session: requests.Session, ma
 # 5. 四大執行入口 (weather / odds / prerace / postrace)
 # ==========================================
 
-def run_weather(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=None):
-    """賽日天氣與跑道監測＋即時 WIN/PLA/QIN/QPL 賠率快照（每賽日僅保留最新 1 筆覆蓋更新）"""
+def build_card_track_hints_from_sheet(ws_card, race_date: str, racecourse: str) -> dict:
+    """從《當日排位與晨操》擷取當日草地移欄與是否有全天候泥地場次，輔助混跑日 WindTracker 雙軌紀錄。"""
+    hints = {"turf_rail": "", "has_awt": False, "turf_going": "", "awt_going": ""}
+    for r in ws_card.get_all_values()[1:]:
+        if len(r) >= 4 and str(r[1]).strip() == race_date:
+            c_txt = str(r[3])
+            if "全天候" in c_txt or "泥" in c_txt:
+                hints["has_awt"] = True
+            else:
+                det = extract_track_detail(c_txt, racecourse=racecourse, prefer_turf=True)
+                if det and not hints["turf_rail"]:
+                    hints["turf_rail"] = det
+    return hints
+
+
+def sync_intraday_completed_races(
+    ss, page, session: requests.Session, race_date: str, racecourse: str, max_race: int
+):
+    """賽中輕量同步：於開賽期間檢查今日剛跑完之場次，即時將賽果、事件與末400m寫入《歷季賽績庫》供雲端場中滾動覆盤使用。"""
+    t0 = time.time()
+    ws_card = ss.worksheet("當日排位與晨操")
+    ws_runs = ss.worksheet("歷季賽績庫")
+    date_ymd = race_date.replace("/", "-")
+
+    card_horses_by_rno = {}
+    for r in ws_card.get_all_values()[1:]:
+        if len(r) >= 10 and str(r[1]).strip() == race_date:
+            rno = parse_int(r[2])
+            hid = str(r[7]).strip()
+            hname = str(r[9]).strip()
+            if rno and hid:
+                card_horses_by_rno.setdefault(rno, {})[hid] = hname
+
+    if not card_horses_by_rno:
+        return
+
+    existing_today_hids = {
+        str(r[1]).strip()
+        for r in ws_runs.get_all_values()[1:]
+        if len(r) >= 8 and str(r[6]).strip() == date_ymd and str(r[7]).strip() != ""
+    }
+
+    newly_finished_horses = {}
+    for rno in range(1, max_race + 1):
+        r_horses = card_horses_by_rno.get(rno, {})
+        if not r_horses:
+            continue
+        # 若該場已有超過半數馬匹入庫，代表已同步過
+        already = sum(1 for h in r_horses if h in existing_today_hids)
+        if already >= max(3, len(r_horses) // 2):
+            continue
+        ok, _, _ = parse_single_localresult_page(session, race_date, racecourse, rno)
+        if ok:
+            newly_finished_horses.update(r_horses)
+        else:
+            # 場次按順序進行，遇到尚未有賽果場次即可停止探測
+            break
+
+    if not newly_finished_horses:
+        return
+
+    print(f"[賽中即時入庫] 偵測到 {race_date} 新完場賽事（共 {len(newly_finished_horses)} 駒），同步賽果與分段...")
+    raw_runs = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = [
+            pool.submit(fetch_horse_profile_runs_and_trials, session, hid, hname, {}, 1)
+            for hid, hname in sorted(newly_finished_horses.items())
+        ]
+        for fut in as_completed(futs):
+            try:
+                _, runs, _ = fut.result()
+                raw_runs.extend([r for r in runs if len(r) > 6 and r[6] == date_ymd])
+            except Exception:
+                pass
+
+    if raw_runs:
+        upsert_sheet_rows(ws_runs, 0, raw_runs, sort_fn=runs_sort_key, preserve_nonempty=True)
+        backfill_results_and_sectionals(ws_runs, page, session, 1, t0)
+
+
+def run_weather(
+    ss, page, session: requests.Session, race_date: str, racecourse: str, max_race: int, r1_dt=None
+):
+    """賽日天氣與跑道監測＋即時 WIN/PLA/QIN/QPL 賠率快照＋賽中完場賽果即時入庫"""
     now_hkt = datetime.now(HKT)
     today_str = now_hkt.strftime("%Y/%m/%d")
 
@@ -1580,14 +1914,23 @@ def run_weather(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=
                 )
                 return
 
-    ws_weather = ss.worksheet("天氣與跑道監測")
-    row = scrape_windtracker_snapshot(page, race_date, racecourse, r1_dt)
-    # 依複合鍵 (賽日=col 1, 馬場=col 2) 覆蓋寫入，每個賽日僅保留最新 1 筆快照
-    upsert_sheet_rows_by_composite_key(ws_weather, (1, 2), [row], sort_fn=weather_sort_key, preserve_nonempty=False)
-    print(f"天氣與跑道監測覆蓋更新成功：{row[0]} | {row[5]} | 硬度:{row[7]} | {row[10]}")
+    ws_card = ss.worksheet("當日排位與晨操")
+    card_hints = build_card_track_hints_from_sheet(ws_card, race_date, racecourse)
 
-    # 同步抓取當下各場 WIN / PLA / QIN / QPL 賠率走勢快照（覆蓋同賽日同場次舊快照）
+    ws_weather = ss.worksheet("天氣與跑道監測")
+    row = scrape_windtracker_snapshot(page, race_date, racecourse, r1_dt, card_hints=card_hints)
+    upsert_sheet_rows_by_composite_key(ws_weather, (1, 2), [row], sort_fn=weather_sort_key, preserve_nonempty=False)
+    print(f"天氣與跑道監測覆蓋更新成功：{row[0]} | 草:{row[5]} 泥:{row[6]} | 硬度:{row[7]} | {row[10]}")
+
+    # 同步抓取當下各場 WIN / PLA / QIN / QPL 賠率走勢快照（保留 OPEN + LATEST）
     capture_all_races_odds(ss, page, race_date, racecourse, max_race, r1_dt)
+
+    # 若今日已開跑，順帶將剛跑完場次的賽果與末400m同步入庫，觸發後續雲端場中滾動覆盤
+    if race_date == today_str and (not r1_dt or now_hkt >= (r1_dt + timedelta(minutes=12))):
+        try:
+            sync_intraday_completed_races(ss, page, session, race_date, racecourse, max_race)
+        except Exception as e:
+            print(f"賽中即時賽果同步略過: {e}")
 
 
 def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse: str, max_race: int, r1_dt=None):
@@ -1613,9 +1956,20 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
         try:
             ctime_rows = scrape_course_standards_and_records(page)
             if ctime_rows:
+                ctime_rows, filled_cnt = enrich_course_standards_from_runs(ctime_rows, ws_runs.get_all_values())
                 safe_write_sheet(ws_ctime, [SCHEMAS["跑道標準與紀錄時間"]] + ctime_rows)
+                if filled_cnt:
+                    print(f"已由歷季好地實戰中位數補齊 {filled_cnt} 筆標準末400秒數。")
         except Exception as e:
             print(f"更新跑道標準與紀錄時間失敗: {e}")
+    elif len(ctime_vals) >= 2 and any(len(r) < 11 or not str(r[10]).strip() for r in ctime_vals[1:]):
+        try:
+            enriched, filled_cnt = enrich_course_standards_from_runs([list(r) for r in ctime_vals[1:]], ws_runs.get_all_values())
+            if filled_cnt > 0:
+                safe_write_sheet(ws_ctime, [SCHEMAS["跑道標準與紀錄時間"]] + enriched)
+                print(f"已自動補齊既有標準時間表內 {filled_cnt} 筆空白標準末400秒數。")
+        except Exception as e:
+            print(f"補齊標準末400秒數略過: {e}")
 
     today_hkt = datetime.now(HKT).strftime("%Y-%m-%d")
     horses_with_trials = {
@@ -1635,6 +1989,7 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
     all_entries = []
     discovered_horses = {}
     yyyymmdd = race_date.replace("/", "").replace("-", "")
+    card_hints = {"turf_rail": "", "has_awt": False, "turf_going": "", "awt_going": ""}
 
     for r_no in range(1, max_race + 1):
         base_q = f"racedate={race_date}&Racecourse={racecourse}&RaceNo={r_no}"
@@ -1646,15 +2001,23 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
         )
         runners = card_info["runners"]
         pdf_meta, pdf_stats_map = parse_starter_pdf_structured(
-            session, race_date, r_no, runners
+            session, race_date, r_no, runners, racecourse=racecourse
         )
 
         race_class = pdf_meta["race_class"] or card_info["race_class"]
         distance = pdf_meta["distance"] or card_info["distance"]
-        course_label = (
-            f"{racecourse} ({pdf_meta['course_detail']})"
-            if pdf_meta["course_detail"] else card_info["course_label"]
-        )
+        best_detail = pdf_meta["course_detail"] or card_info.get("course_detail", "")
+        course_label = f"{racecourse} ({best_detail})" if best_detail else card_info["course_label"]
+
+        if "全天候" in course_label:
+            card_hints["has_awt"] = True
+            if card_info.get("going_hint") and not card_hints["awt_going"]:
+                card_hints["awt_going"] = card_info["going_hint"]
+        else:
+            if best_detail and not card_hints["turf_rail"]:
+                card_hints["turf_rail"] = best_detail
+            if card_info.get("going_hint") and not card_hints["turf_going"]:
+                card_hints["turf_going"] = card_info["going_hint"]
 
         tw_rows = scrape_simple_table_rows(
             page, f"https://racing.hkjc.com/zh-hk/local/information/localtrackwork?{base_q}"
@@ -1753,7 +2116,7 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
     backfill_results_and_sectionals(ws_runs, page, session, MAX_HIST_DATES_PER_RUN, t0)
 
     try:
-        w_row = scrape_windtracker_snapshot(page, race_date, racecourse, r1_dt)
+        w_row = scrape_windtracker_snapshot(page, race_date, racecourse, r1_dt, card_hints=card_hints)
         upsert_sheet_rows_by_composite_key(ws_weather, (1, 2), [w_row], sort_fn=weather_sort_key, preserve_nonempty=False)
     except Exception as e:
         print(f"順帶抓取基準天氣失敗: {e}")
@@ -1844,7 +2207,7 @@ def main():
                 capture_all_races_odds(ss, page, r_date, r_course, max_race, r1_dt)
         elif mode == "weather":
             if r_date:
-                run_weather(ss, page, r_date, r_course, max_race, r1_dt)
+                run_weather(ss, page, session, r_date, r_course, max_race, r1_dt)
         elif mode == "postrace":
             run_postrace(ss, page, session, r_date)
         else:
