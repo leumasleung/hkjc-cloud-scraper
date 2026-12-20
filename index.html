@@ -531,7 +531,7 @@
         </div>
         <div class="header-actions">
           <div class="timestamp-cluster" id="updatedAtCluster"></div>
-          <button class="btn-ghost" onclick="copyBatchForGeminiApp(this)" title="一鍵複製當前起連3場全量數據到手機 Gemini App">📱 連3場問 Gemini</button>
+          <button class="btn-ghost" onclick="copyRaceForGeminiApp(currentRaceNo, this)" title="一鍵複製當前單場精簡數據到手機 Gemini App（配合內建 SKILL/Gem 使用）">📱 複製本場問 Gemini</button>
           <button class="btn-ghost" onclick="openGeminiPasteModal(currentRaceNo)" title="貼上手機 Gemini App 回覆，即時更新注碼卡與400m模擬器">📥 貼回 Gemini</button>
           <button class="btn-ghost" onclick="loadDashboardData()">🔄 重新載入</button>
           <button class="btn-ghost" id="themeToggle">🌙 深色模式</button>
@@ -1920,45 +1920,13 @@
     }
 
     function buildGeminiPromptText(targetRaces) {
-      const dossiers = targetRaces.map(r => buildSingleRaceGeminiDossier(r));
-      const raceListTxt = targetRaces.map(r => `第${r.race_no}場`).join('、');
+      const race = Array.isArray(targetRaces) ? targetRaces[0] : targetRaces;
+      const dossier = buildSingleRaceGeminiDossier(race);
+      const m = RACE_DATA.meta || {};
       return [
-        `你是《香港賽馬深度分析師 v6.4 旗艦版》。以下是剛從馬會雲端抓齊的 ${RACE_DATA.meta.race_date}【${raceListTxt}】全量 8 表關聯數據（已扣除見習減磅計算實負磅與+-磅、含近仗末400m分段、競賽事件、試閘、真實風速與連贏/位置Q實賠）：`,
+        `請套用《賽事深度分析師 v6.4》SKILL 分析 ${m.race_date || ''} 第 ${race.race_no} 場（${race.course} ${race.distance}m ${race.race_class}），並於回覆底部輸出標準 JSON 供我一鍵貼回網頁同步鎖定：`,
         '',
-        '【核心紀律與我的投注風格偏好】',
-        '1. 破除檔位機械鎖死：檔位只屬先驗傾向，優先看預期實際走位（外檔快馬切入或留後切入二疊有遮擋絕不可單憑檔號封殺）；若核心3駒全屬1-4檔，必須執行【單邊檔位自檢】點名評估外中檔最大威脅馬。',
-        '2. 🟢 ACTION（建議出擊）：我喜好「值搏但較高機會命中」的 3馬複式互串連贏Q（共3注）——需有實力穩膽/次熱錨定命中率，配搭值搏半冷/落飛馬（3注Q均價宜在 11~65 倍甜區，勿選三隻幾百倍空氣大冷）。',
-        '3. 🟡 MICRO（輕注狙擊）：若不適合大舉3注互串出擊，請尋找 1~2 注高勝算小注（例如：1膽拖2腳 2注Q、或 半冷單W ＋ 穩健位置PQ 2注、或 1~2注高命中PQ），多注之間請用「 ＋ 」分隔。',
-        '4. 🔴 PASS（觀望）：初出新馬>=4匹黑盒局，或賠率極熱無肉且無冷腳可拖則嚴守 0 注。',
-        '',
-        '【輸出格式要求】',
-        '請先用清晰易讀的繁體中文列出每場重點戰術分析，並在回覆最底部附上一段 ```json ... ``` 代碼塊（方便我一鍵貼回手機 400m 模擬器網頁與雲端資料庫），JSON 結構如下：',
-        '```json',
-        '{',
-        '  "races": {',
-        '    "' + targetRaces[0].race_no + '": {',
-        '      "status": "ACTION 或 MICRO 或 PASS",',
-        '      "status_label": "🟢 穩膽配半冷出擊 / 🟡 單W+PQ輕注2注 / 🔴 混戰觀望",',
-        '      "geometry_tag": "場地移欄幾何標籤",',
-        '      "pace_tag": "步速預判標籤",',
-        '      "script_tag": "觸發劇本",',
-        '      "core_horse_numbers": [首選馬號, 次選馬號, 第三選馬號],',
-        '      "bet_mode": "3馬複式互串連贏Q (共3注) 或 半冷單W ＋ 穩健位置PQ (小注2注)",',
-        '      "bet_combo": "ACTION填 3馬複式互串連贏Q（共3注）：X號馬名 、 Y號馬名 、 Z號馬名；MICRO填 注碼1 ＋ 注碼2",',
-        '      "pool_math": "實賠檢核與期望值說明",',
-        '      "pq_switch": "開啟（加補組合） 或 關閉",',
-        '      "core_reasons": ["① 步速與跑線...", "② 核心馬理據...", "③ 【單邊檔位自檢】..."],',
-        '      "da_fav_solid": "① 熱門/反方威脅點：...",',
-        '      "da_upset_risk": "② 最大翻車劇本：...",',
-        '      "focus_horses": [{"horse_no": 1, "tag": "核心首選膽", "note": "短評"}],',
-        '      "win_ranking": [{"no": 1, "prob": 28}, {"no": 2, "prob": 21}]',
-        '    }',
-        '  }',
-        '}',
-        '```',
-        '',
-        '【全量賽事數據 JSON】',
-        JSON.stringify(dossiers, null, 2)
+        JSON.stringify(dossier)
       ].join('\n');
     }
 
@@ -1966,7 +1934,7 @@
       if (!RACE_DATA) return;
       const race = RACE_DATA.races.find(r => r.race_no === rno);
       if (!race) return;
-      const promptTxt = buildGeminiPromptText([race]);
+      const promptTxt = buildGeminiPromptText(race);
       const ok = await copyTextUniversal(promptTxt);
       const orig = btnEl.textContent;
       btnEl.textContent = ok ? `✅ 已複製 R${rno}！去 Gemini App 貼上` : '❌ 複製失敗';
@@ -1974,17 +1942,7 @@
     }
 
     async function copyBatchForGeminiApp(btnEl) {
-      if (!RACE_DATA) return;
-      const idx = RACE_DATA.races.findIndex(r => r.race_no === currentRaceNo);
-      const start = idx >= 0 ? idx : 0;
-      const slice = RACE_DATA.races.slice(start, start + 3);
-      if (!slice.length) return;
-      const promptTxt = buildGeminiPromptText(slice);
-      const ok = await copyTextUniversal(promptTxt);
-      const orig = btnEl.textContent;
-      const lbl = slice.map(r => `R${r.race_no}`).join('-');
-      btnEl.textContent = ok ? `✅ 已複製 ${lbl}！去 Gemini App 貼上` : '❌ 複製失敗';
-      setTimeout(() => { btnEl.textContent = orig; }, 3200);
+      return copyRaceForGeminiApp(currentRaceNo, btnEl);
     }
 
     function extractJsonFromGeminiReply(rawText) {
@@ -2161,7 +2119,7 @@
               <button class="btn-ghost" onclick="closeGeminiPasteModal()">✕ 關閉</button>
             </div>
             <p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:10px;">
-              直接把 Gemini App 的<strong>整段回覆</strong>貼在下方（系統會自動擷取底部的 JSON，支援單場或連3場同時更新注碼卡與 400m 模擬器）：
+              直接把 Gemini App 的<strong>整段回覆</strong>貼在下方（系統會自動擷取底部 JSON，即時更新本場注碼卡與 400m 模擬器；同步至雲端後會自動鎖定，不會被 OpenRouter 覆寫）：
             </p>
             <textarea id="geminiReplyInput" rows="7" placeholder="在此貼上 Gemini App 的回覆..." style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);font-size:0.83rem;margin-bottom:10px;"></textarea>
             <div id="geminiModalMsg" style="font-size:0.82rem;font-weight:700;margin-bottom:10px;min-height:1.2em;"></div>
