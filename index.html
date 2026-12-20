@@ -785,7 +785,8 @@
 
     function extractCleanHorseNumbers(text, nameByNo) {
       let cleaned = String(text || '').replace(/[（(][^）)]*[）)]/g, ' ');
-      cleaned = cleaned.replace(/[><=]?\s*\d+(?:\.\d+)?\s*倍/g, ' ');
+      cleaned = cleaned.replace(/^[^：:]{0,24}[：:]\s*/, '');
+      cleaned = cleaned.replace(/\d+(?:\.\d+)?\s*(?:馬|駒|注|場|疊|檔|米|歲|磅|倍)/g, ' ');
 
       const nums = [];
       const re = /(^|[^0-9.\-])(\d{1,2})\s*(?:號|[\u4e00-\u9fff]{2,5})/g;
@@ -834,11 +835,12 @@
         `;
       }
 
-        if (/互串/.test(raw) || /互串/.test(mode)) {
-        let nums = extractCleanHorseNumbers(raw, nameByNo);
+      if (/互串/.test(raw) || /互串/.test(mode)) {
+        const rawBody = raw.replace(/^[^：:]{0,24}[：:]\s*/, '').split(/[｜|]/)[0];
+        let nums = extractCleanHorseNumbers(rawBody, nameByNo);
         // 兼容括號內馬名（如「（1精算無雙 / 6逍遙 / 11量子猴王）」）或橫線分隔號碼（如「1 - 6 - 11」）
         if (nums.length < 3) {
-          const rawWithParens = String(race.bet_combo || '').replace(/[><=]?\s*\d+(?:\.\d+)?\s*倍/g, ' ');
+          const rawWithParens = rawBody.replace(/\d+(?:\.\d+)?\s*(?:馬|駒|注|場|疊|檔|米|歲|磅|倍)/g, ' ');
           const reAny = /(^|[^0-9.])(\d{1,2})\s*(?:號|[\u4e00-\u9fff]{2,6})/g;
           let ma;
           while ((ma = reAny.exec(rawWithParens)) !== null) {
@@ -847,7 +849,7 @@
           }
         }
         if (nums.length < 3) {
-          const chainM = raw.match(/(\d{1,2})\s*[-－]\s*(\d{1,2})\s*[-－]\s*(\d{1,2})/);
+          const chainM = rawBody.match(/(\d{1,2})\s*[-－]\s*(\d{1,2})\s*[-－]\s*(\d{1,2})/);
           if (chainM) {
             [1, 2, 3].forEach(i => {
               const n = parseInt(chainM[i], 10);
