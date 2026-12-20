@@ -723,7 +723,12 @@ def analyze_race_quant(
         r["draw"] <= 5 and r["style"]["style"] in ("領放", "跟前") for r in pre_runners
     )
 
-    # 第三輪：預期實際走位（400m馬位、疊數、遮擋、塞車風險）與物理末400m精算
+    # 第三輪：全場起步前速分布圖（Early-Speed Map：檔位 × 鄰馬起步步速 × 自身前速歷史）
+    # 檔位只作加權因子而非寫死必選/必殺，必須先比對內/外側快馬數量決定每駒實際走位與疊數
+    early_speed_map = {
+        r["hno"]: r["style"]["avg_early_pos"] + r["style"]["slow_gate_freq"] * 1.5
+        for r in pre_runners
+    }
     pace_order = sorted(
         pre_runners,
         key=lambda r: (
@@ -739,12 +744,30 @@ def analyze_race_quant(
         hno = r["hno"]
         d = r["draw"]
         st_name = r["style"]["style"]
+        my_es = early_speed_map[hno]
         p_idx = order_rank_map[hno]
+        # 計算同場內側／外側較快或同級前速馬匹數量（動態決定能否順暢切入或會否陷入包廂／外疊）
+        inner_faster_cnt = sum(
+            1
+            for x in pre_runners
+            if x["hno"] != hno
+            and x["draw"] < d
+            and x["style"]["style"] in ("領放", "跟前")
+            and early_speed_map[x["hno"]] <= my_es + 0.6
+        )
+        outer_faster_cnt = sum(
+            1
+            for x in pre_runners
+            if x["hno"] != hno
+            and x["draw"] > d
+            and x["style"]["style"] in ("領放", "跟前")
+            and early_speed_map[x["hno"]] < my_es - 0.5
+        )
         # 模擬器視覺 400m 馬位距離（保持真實車群展開度 0 ~ 8.5 馬位），但物理耗時需扣除弱馬領放末段潰敗效應
         spread = 0.68 if pace_regime == "FAST" else (0.52 if pace_regime == "SLOW" else 0.60)
         pos_400m = round(p_idx * spread, 2)
 
-        # 預期疊數與遮擋（破除 1-4 檔機械鎖死！）
+        # 預期疊數與遮擋（以「檔位 × 內外側鄰馬起步步速 × 自身前速歷史」動態推演）
         has_cover = True
         traffic_delay = 0.0
         if is_st_1000:
@@ -761,49 +784,53 @@ def analyze_race_quant(
                 traffic_delay += lane_pen
                 tactic = f"{d}檔內側靠外移近主群"
         elif venue_type == "ST_AWT":
-            if p_idx == 0:
+            if p_idx == 0 or (st_name == "領放" and inner_faster_cnt == 0):
                 lane_400, lane_fin = 1.1, 1.3
                 has_cover = False
-                tactic = f"{d}檔搶放免食泥頭"
+                tactic = f"{d}檔內側無快馬搶放免食泥"
             elif d >= 6 and st_name in ("領放", "跟前", "居中"):
-                lane_400, lane_fin = 2.4, 3.2
-                has_cover = p_idx >= 3
-                tactic = f"{d}檔中疊望空免食泥"
+                lane_400, lane_fin = (2.9, 3.6) if inner_faster_cnt >= 2 else (2.2, 3.1)
+                has_cover = p_idx >= 3 or inner_faster_cnt >= 1
+                tactic = f"{d}檔外疊望空免食泥"
             else:
                 lane_400, lane_fin = 1.4, 2.5
-                traffic_delay += 0.10 if p_idx >= 3 else 0.03
-                tactic = f"{d}檔內側受泥頭考驗移出"
+                traffic_delay += 0.11 if (p_idx >= 3 and outer_faster_cnt >= 2) else (0.07 if p_idx >= 3 else 0.03)
+                tactic = f"{d}檔內側受泥頭與外側快馬考驗"
         else:
-            # 沙田草地 & 跑馬地草地（條件式實際走位）
-            if p_idx == 0 or (st_name == "領放" and (d <= 6 or not inside_has_speed)):
+            # 沙田草地 & 跑馬地草地（依內外側鄰馬前速動態決定實際佔位，絕不寫死檔號）
+            if p_idx == 0 or (st_name == "領放" and inner_faster_cnt == 0):
                 lane_400, lane_fin = 1.0, 1.2
                 has_cover = False
-                tactic = f"{d}檔切入貼欄領放" if d > 5 else f"{d}檔順放守好位"
+                tactic = f"{d}檔內側無快馬順切領放" if d > 5 else f"{d}檔順放守好位"
             elif st_name in ("領放", "跟前"):
-                if d <= 5:
-                    lane_400, lane_fin = 1.3, 2.1
-                    tactic = f"{d}檔二疊前列遮擋"
-                elif not inside_has_speed or dist in (1400, 1600) or (venue_type == "HV_TURF" and dist == 1800):
-                    lane_400, lane_fin = 2.0, 2.6
-                    tactic = f"{d}檔長直路切入二疊遮擋"
+                if inner_faster_cnt == 0:
+                    lane_400, lane_fin = 1.4, 2.1
+                    tactic = f"{d}檔順暢切入貼欄前列"
+                elif inner_faster_cnt == 1 or dist in (1400, 1600) or (venue_type == "HV_TURF" and dist == 1800):
+                    lane_400, lane_fin = 1.9, 2.6
+                    tactic = f"{d}檔跟隨內側快馬切入二疊遮擋"
                 else:
-                    # 只有外檔跟前且內側多快馬頂住時才走三疊無遮擋
+                    # 只有外檔跟前且內側有 >=2 匹更快馬匹頂住時，才被迫走三疊無遮擋
                     lane_400, lane_fin = 3.1, 3.7
                     has_cover = False
-                    tactic = f"{d}檔被迫外疊望空推進"
+                    tactic = f"{d}檔內側{inner_faster_cnt}快馬頂住恐走外疊"
             else:
-                # 居中 / 後追馬：外檔順勢留後切入二疊有遮擋，內檔慢閘馬反而有包廂受困延誤
+                # 居中 / 後追馬：內檔遇外側多快馬切入反易陷包廂；外檔順勢留後切入二疊移出衝刺
                 if d <= 3:
                     lane_400, lane_fin = 1.2, 2.8
-                    traffic_delay += 0.14 if (r["style"]["slow_gate_freq"] >= 0.3 or len(pre_runners) >= 12) else 0.07
-                    tactic = f"{d}檔內欄省位惟需等位望空"
+                    if outer_faster_cnt >= 2 or r["style"]["slow_gate_freq"] >= 0.3:
+                        traffic_delay += 0.13
+                        tactic = f"{d}檔外側多快馬切入防內欄包廂受困"
+                    else:
+                        traffic_delay += 0.05
+                        tactic = f"{d}檔內欄省位易移出望空"
                 elif d <= 8:
                     lane_400, lane_fin = 2.0, 3.4
-                    traffic_delay += 0.04
+                    traffic_delay += 0.03
                     tactic = f"{d}檔二疊有遮擋移出衝刺"
                 else:
-                    lane_400, lane_fin = 2.3, 3.9
-                    tactic = f"{d}檔留後切入二疊避塞車移出強衝"
+                    lane_400, lane_fin = 2.2, 3.8
+                    tactic = f"{d}檔順勢切入二疊避擠移出強衝"
 
         # 步速標準化 Base_Last400 提取
         norm_400_samples = []
@@ -975,12 +1002,13 @@ def analyze_race_quant(
                 lane_tax *= 0.65  # 谷草向後移欄長直路減輕有遮擋中外疊稅
 
         if bias_state["active"]:
-            w_mult = 0.16 if bias_state["confidence"] == "🔴" else 0.08
-            if bias_state["favor_outer"] and d >= 6:
+            # 場中偏移只作「平滑加權」且依直路預期實際衝刺疊數 (lane_fin) 判讀，絕非按檔號寫死必選
+            w_mult = 0.11 if bias_state["confidence"] == "🔴" else 0.06
+            if bias_state["favor_outer"] and lane_fin >= 2.8:
                 adj -= w_mult
-                lane_tax *= 0.4
-                highlights.append(f"契合場中{bias_state['confidence']}中外疊黃金跑線")
-            elif bias_state["favor_inside"] and d <= 5:
+                lane_tax *= 0.45
+                highlights.append(f"預期直路移出{round(lane_fin, 1)}疊契合{bias_state['confidence']}跑線")
+            elif bias_state["favor_inside"] and lane_fin <= 2.2:
                 adj -= w_mult * 0.8
             if bias_state["favor_front"] and st_name in ("領放", "跟前"):
                 adj -= w_mult * 0.7
