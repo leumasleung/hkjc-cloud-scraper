@@ -101,6 +101,28 @@ OPENROUTER_FREE_MODELS = [
 BATCH_SIZE = int(os.getenv("AI_BATCH_SIZE", "2"))
 MAX_TOTAL_LLM_SECONDS = int(os.getenv("MAX_TOTAL_LLM_SECONDS", "300"))
 
+FLAGSHIP_LOCK_MARKERS = (
+    "【Gemini旗艦鎖定】",
+    "Gemini旗艦",
+    "旗艦Gemini",
+    "Gemini Neon",
+    "Gemini Carbon",
+    "Gemini Hydrogen",
+    "Gemini Pro",
+    "Antigravity",
+)
+
+
+def is_flagship_gemini_row(ai_row: dict | None) -> bool:
+    """判斷該場次是否已由 Antigravity / 旗艦 Gemini 手動分析鎖定，避免被 OpenRouter 自動覆寫。"""
+    if not ai_row:
+        return False
+    haystack = " ".join(
+        str(ai_row.get(k, ""))
+        for k in ("判定標籤", "觸發劇本", "核心推演理據", "建議投注陣式")
+    )
+    return any(m.lower() in haystack.lower() for m in FLAGSHIP_LOCK_MARKERS)
+
 
 def detect_ai_provider() -> dict:
     """自動偵測已設定的雲端免費 AI 供應商（優先香港免 VPN 的 OpenRouter）。"""
@@ -402,6 +424,7 @@ def assemble_18col_row(
     ai_json: dict | None,
     odds_row: dict,
     now_str: str,
+    is_flagship_gemini: bool = False,
 ) -> list[str]:
     """結合雲端 AI 推理 JSON 與 hkjc_quant 彩池數學/100%勝率守門員，組裝絕對合規的 18 欄紀錄。"""
     rno = q_res["race_no"]
@@ -590,6 +613,11 @@ def assemble_18col_row(
     geom_tag = str(ai_json.get("geometry_tag") or q_res["geometry"]["geometry_tag"])
     pace_tag = str(ai_json.get("pace_tag") or q_res["pace_tag"])
     script_tag = str(ai_json.get("script_tag") or default_script)
+    if is_flagship_gemini:
+        if "gemini" not in status_label.lower() and "旗艦" not in status_label:
+            status_label = f"{status_label} (Gemini旗艦)"
+        if "【Gemini旗艦鎖定】" not in script_tag:
+            script_tag = f"{script_tag} 【Gemini旗艦鎖定】".strip()
 
     # 將 Q 欄勝率排名與 R 欄 400m 衝線順序同步對齊 AI 的 win_ranking / core_horse_numbers，確保模擬器動畫與推介完全一致
     q_col_final = q_res["q_col_str"]
@@ -737,7 +765,8 @@ def main():
     parser = argparse.ArgumentParser(description="HKJC v6.4 全雲端 AI 自動分析與場中滾動覆盤")
     parser.add_argument("--date", default=os.getenv("RACE_DATE", ""), help="指定賽日 (YYYY/MM/DD)")
     parser.add_argument("--races", default=os.getenv("TARGET_RACES", ""), help="指定場次，如 '1-4' 或 '5,6'")
-    parser.add_argument("--force", action="store_true", help="強制重算未完賽場次（忽略異動節流）")
+    parser.add_argument("--force", action="store_true", help="強制重算未完賽場次（忽略異動節流，但仍不覆寫旗艦 Gemini 鎖定場次）")
+    parser.add_argument("--overwrite-gemini", action="store_true", help="極端情況用：允許 OpenRouter 覆寫已被旗艦 Gemini 鎖定之場次")
     parser.add_argument("--include-finished", action="store_true", help="允許重算已完賽場次（僅供回測）")
     parser.add_argument("--dry-run", action="store_true", help="只預覽分析結果，不寫回 Google Sheets")
     parser.add_argument("--check-raceday", action="store_true", help="快速檢查今日 HKT 是否為活躍賽日 (輸出 yes/no)")
@@ -942,7 +971,7 @@ def main():
                 postmortem_rows=post_rows,
                 target_date=target_date,
             )
-            row_18 = assemble_18col_row(q_res, ai_obj, o_row, now_str)
+            row_18 = assemble_18col_row(q_res, ai_obj, o_row, now_str, is_flagship_gemini=True)
             imp_rows.append(row_18)
             print(f"[手機旗艦 Gemini 匯入] 第 {rn_k} 場：{row_18[5]} | {row_18[10]}")
 
@@ -958,6 +987,7 @@ def main():
             if rn:
                 existing_ai_by_race[rn] = a
 
+    locked_gemini_rnos: list[int] = []
     pending_tasks: list[tuple[int, dict, dict]] = []
     for rno in target_race_nos:
         if rno in completed_rnos and not args.include_finished:
@@ -966,6 +996,15 @@ def main():
 
         o_row = latest_odds_by_race.get(rno, {})
         prev_ai = existing_ai_by_race.get(rno)
+        if prev_ai and is_flagship_gemini_row(prev_ai) and not args.overwrite_gemini:
+            prev_ts = str(prev_ai.get("更新時間(HKT)", ""))
+            print(
+                f"第 {rno} 場已由旗艦 Gemini 鎖定分析 ({prev_ts})，"
+                "無視更新時間、落飛及跑線觸發，禁止 OpenRouter 自動覆寫。"
+            )
+            locked_gemini_rnos.append(rno)
+            continue
+
         if prev_ai and not args.force and not new_bias_triggered:
             prev_ts = str(prev_ai.get("更新時間(HKT)", ""))
             latest_data_ts = max(
@@ -1075,6 +1114,10 @@ def main():
             print(f"已成功將 {len(generated_rows)} 場 v6.4 分析寫回《{AI_SHEET_TITLE}》！")
     else:
         summary_md.append("| - | - | 無需重算 | 所有未完賽場次均已有最新穩定分析 | - |")
+
+    if locked_gemini_rnos:
+        locked_lbl = ", ".join(f"R{r}" for r in locked_gemini_rnos)
+        summary_md.append(f"\n> 🔒 **旗艦 Gemini 保護鎖定（不覆寫）**：`{locked_lbl}` 已由 Antigravity／旗艦 Gemini 分析，OpenRouter 自動排程與一般重算已略過。")
 
     write_step_summary(summary_md)
 
