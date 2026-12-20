@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import time
 
 import google.auth
 import gspread
@@ -65,21 +66,57 @@ def connect_sheets():
     return ss
 
 
+def _values_to_records(vals: list) -> list:
+    if len(vals) < 2:
+        return []
+    headers = vals[0]
+    records = []
+    for row in vals[1:]:
+        if not any(str(c).strip() for c in row):
+            continue
+        rec = {
+            headers[i].strip(): (str(row[i]).strip() if i < len(row) else "")
+            for i in range(len(headers))
+            if str(headers[i]).strip()
+        }
+        records.append(rec)
+    return records
+
+
+def batch_read_sheets(ss, sheet_titles: list[str]) -> dict[str, list[dict]]:
+    """以單次 values_batch_get 批次讀取全部工作表（大幅降低 90% 讀取配額），遇 429 自動重試，絕不靜默回傳空表覆寫前端。"""
+    available = {ws.title for ws in ss.worksheets()}
+    to_fetch = [t for t in sheet_titles if t in available]
+    result = {t: [] for t in sheet_titles}
+    if not to_fetch:
+        return result
+
+    last_err = None
+    for attempt in range(4):
+        try:
+            resp = ss.values_batch_get(ranges=to_fetch)
+            value_ranges = resp.get("valueRanges", [])
+            for title, vr in zip(to_fetch, value_ranges):
+                result[title] = _values_to_records(vr.get("values", []))
+            return result
+        except Exception as e:
+            last_err = e
+            if "429" in str(e) or "Quota" in str(e) or "RATE_LIMIT" in str(e):
+                wait_s = 15 * (attempt + 1)
+                print(f"Google Sheets API 讀取配額暫滿 (429)，等待 {wait_s} 秒後重試 ({attempt + 1}/4)...")
+                time.sleep(wait_s)
+                continue
+            raise
+    raise RuntimeError(f"批次讀取 Google Sheets 失敗，中止產出以免空白資料覆寫 dashboard_data.json：{last_err}")
+
+
 def sheet_to_records(ss, title: str) -> list:
     try:
         ws = ss.worksheet(title)
-        vals = ws.get_all_values()
-        if len(vals) < 2:
-            return []
-        headers = vals[0]
-        records = []
-        for row in vals[1:]:
-            if not any(str(c).strip() for c in row):
-                continue
-            rec = {headers[i].strip(): (row[i].strip() if i < len(row) else "") for i in range(len(headers)) if headers[i].strip()}
-            records.append(rec)
-        return records
+        return _values_to_records(ws.get_all_values())
     except Exception as e:
+        if "429" in str(e) or "Quota" in str(e):
+            raise
         print(f"讀取工作表 {title} 略過: {e}")
         return []
 
@@ -363,7 +400,21 @@ def fallback_simulate_and_rank(
 
 def main():
     ss = connect_sheets()
-    card_rows = sheet_to_records(ss, "當日排位與晨操")
+    all_sheets = batch_read_sheets(
+        ss,
+        [
+            "當日排位與晨操",
+            "馬匹檔案",
+            "歷季賽績庫",
+            "試閘明細庫",
+            "跑道標準與紀錄時間",
+            "天氣與跑道監測",
+            "賠率走勢與彩池快照",
+            AI_SHEET_TITLE,
+            "賽後覆盤與跑道狀態",
+        ],
+    )
+    card_rows = all_sheets["當日排位與晨操"]
     if not card_rows:
         print("《當日排位與晨操》尚無資料，跳過產出 dashboard_data.json。")
         return
@@ -372,14 +423,14 @@ def main():
     target_date = valid_dates[-1] if valid_dates else card_rows[0].get("賽日", "").strip()
     today_cards = [r for r in card_rows if norm_date(r.get("賽日")) == target_date]
 
-    horse_rows = {r["horse_id"]: r for r in sheet_to_records(ss, "馬匹檔案") if r.get("horse_id")}
-    all_runs = sheet_to_records(ss, "歷季賽績庫")
-    all_trials = sheet_to_records(ss, "試閘明細庫")
-    std_rows = sheet_to_records(ss, "跑道標準與紀錄時間")
-    weather_rows = [r for r in sheet_to_records(ss, "天氣與跑道監測") if norm_date(r.get("賽日")) == target_date]
-    odds_rows = [r for r in sheet_to_records(ss, "賠率走勢與彩池快照") if norm_date(r.get("賽日")) == target_date]
-    ai_rows = [r for r in sheet_to_records(ss, AI_SHEET_TITLE) if norm_date(r.get("賽日")) == target_date]
-    post_rows = [r for r in sheet_to_records(ss, "賽後覆盤與跑道狀態") if norm_date(r.get("賽日")) == target_date]
+    horse_rows = {r["horse_id"]: r for r in all_sheets["馬匹檔案"] if r.get("horse_id")}
+    all_runs = all_sheets["歷季賽績庫"]
+    all_trials = all_sheets["試閘明細庫"]
+    std_rows = all_sheets["跑道標準與紀錄時間"]
+    weather_rows = [r for r in all_sheets["天氣與跑道監測"] if norm_date(r.get("賽日")) == target_date]
+    odds_rows = [r for r in all_sheets["賠率走勢與彩池快照"] if norm_date(r.get("賽日")) == target_date]
+    ai_rows = [r for r in all_sheets[AI_SHEET_TITLE] if norm_date(r.get("賽日")) == target_date]
+    post_rows = [r for r in all_sheets["賽後覆盤與跑道狀態"] if norm_date(r.get("賽日")) == target_date]
 
     runs_by_hid = {}
     for r in all_runs:
