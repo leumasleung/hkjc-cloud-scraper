@@ -15,6 +15,32 @@
 ## 2. 開發與修改守則
 
 - **維持 9 表欄位順序相容**：修改 `scraper.py`、`cloud_ai_analyst.py` 或 `build_dashboard.py` 前核對 `docs/DATA_SCHEMA.md`，確保前端 400m 模擬器依賴的 `AI場次分析建議` `A–R` 18 欄及 `Q`/`R` 欄字串格式不變。
-- **公開 Repo 安全底線**：所有 Spreadsheet ID 與 `GEMINI_API_KEY` 一律由 GitHub Secrets 或本機 `.env` 讀取；嚴禁硬編碼或將 `.env`、`*.json` 憑證、`data/raw/` commit 到 Git。
-- **保持 v6.4 分析紀律**：遵守 `.agents/skills/hkjc-racing-analyst-v6-4/SKILL.md`（破除 1–4 檔機械鎖死、看預期實際走位、扣減見習減磅計 `+-磅`、單邊集中自檢、魔鬼代言人自檢、時間綁定掛牌與 `*場次`）。
-- **互動對話寫回確認**：在 Antigravity 對話中手動觸發寫回 Google Sheets 前，先以 `--dry-run` 預覽結果獲用戶確認；雲端 GitHub Actions 定時排程則依鎖定原則只自動更新未完賽場次。
+- **公開 Repo 安全底線**：所有 Spreadsheet ID、`GH_TOKEN` 與 API Key 一律由 GitHub Secrets 或 Antigravity Remote Project Environment Secrets 讀取；嚴禁硬編碼、打印金鑰內容或將 `.env`、`*.json` 憑證、`data/raw/` commit 到 Git。
+- **保持 v6.4 分析紀律**：遵守 `.agents/skills/hkjc-racing-analyst-v6-4/SKILL.md`（檔位只作平滑加權而非寫死、必先評估全場鄰馬起步步速與自身前速歷史、扣減見習減磅計 `+-磅`、單邊集中自檢、魔鬼代言人自檢、時間綁定掛牌與 `*場次`、初出馬 `>=4` 匹黑盒轉 PASS）。
+- **旗艦 Gemini 鎖定保護**：凡透過 `import_gemini` 寫入之分析均會自動加上 `【Gemini旗艦鎖定】`，OpenRouter 自動排程與一般 `--force` 重算絕不覆寫。
+
+## 3. Antigravity Cloud（Remote Agent／手機 App／Web 版）標準一條龍操作
+
+當用戶在 Antigravity Cloud、手機 App 或 Web 版發出賽事分析或覆盤指令時，請直接使用純 Python 標準庫腳本 `scripts/cloud_dispatch.py`（無需安裝額外套件，自動讀取環境變數 `GH_TOKEN`）：
+
+1. **抓取最新馬會天氣與賠率快照**：
+   ```bash
+   python3 scripts/cloud_dispatch.py trigger --mode weather --wait
+   ```
+2. **讀取指定場次最新全量簡報（含實負磅、近仗分段、試閘、即時 Q/PQ 矩陣與場中覆盤狀態）**：
+   ```bash
+   python3 scripts/cloud_dispatch.py dossier --races 1-3
+   ```
+3. **依 `.agents/skills/hkjc-racing-analyst-v6-4/SKILL.md` 完成深度推理後，寫出標準 JSON（例如 `/tmp/gemini_picks.json`，頂層格式 `{"races": {"1": {...}}}`）並一鍵寫入 Google Sheets 鎖定＋更新 GitHub Pages 網頁**：
+   ```bash
+   python3 scripts/cloud_dispatch.py import-gemini --file /tmp/gemini_picks.json --wait
+   ```
+4. **賽後總入庫與全日覆盤**：
+   ```bash
+   python3 scripts/cloud_dispatch.py trigger --mode postrace --wait
+   python3 scripts/cloud_dispatch.py postmortem
+   ```
+5. **投注風格偏好（必守）**：
+   - `🟢 ACTION`：值搏且較高命中率的 **3 馬複式互串連贏 Q（共 3 注）**，均價宜在 10.5–65 倍甜區（單注 >= 5.5 倍），勿選三匹百倍空氣冷。
+   - `🟡 MICRO`：若 3 馬互串過熱或屬次級錯配，選 **1–2 注精選小注**（如 `1膽拖2腳 2注Q`、`半冷單W ＋ 位置PQ`），多注間以 ` ＋ ` 分隔。
+   - `🔴 PASS`：同場 `>= 4` 匹初出馬黑盒局或無值搏空間時嚴守 0 注。
