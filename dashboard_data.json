@@ -15,7 +15,7 @@
     "odds_updated_at": "2026-12-23 00:46 HKT",
     "weather_updated_at": "2026-12-23 00:46 HKT",
     "card_updated_at": "2026-12-23 05:37 HKT",
-    "json_built_at": "2026-12-23 05:38 HKT",
+    "json_built_at": "2026-12-23 09:53 HKT",
     "db_stats": "馬匹檔案 489 匹 · 歷季賽績 4792 筆 · 試閘明細 2491 筆 · 已完成 AI 分析 9/9 場"
   },
   "races": [
@@ -210,6 +210,49 @@
         "10-12": 17.0,
         "11-12": 24.0
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "偏快60%/正常30%/偏慢10%",
+        "tactical_feedback": "已套用AI戰術修正(12駒·步速FAST)",
+        "dangerous_fav": "",
+        "top_traffic_risks": [
+          "8號萬事勝利(塞0%/外100%/蝕0.25s)",
+          "9號銳一(塞31%/外7%/蝕0.24s)",
+          "6號鑽得勝(塞34%/外0%/蝕0.15s)"
+        ],
+        "best_clean_trips": [
+          "1號富裕君子(均末23.57s/望空80%)",
+          "7號多彩多姿(均末23.65s/望空98%)",
+          "6號鑽得勝(均末23.65s/望空66%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "6-7",
+            "q_odds": 49.0,
+            "mc_q_pct": 20.7,
+            "ev": 6.35
+          },
+          {
+            "pair": "3-9",
+            "q_odds": 50.0,
+            "mc_q_pct": 6.7,
+            "ev": 2.49
+          },
+          {
+            "pair": "6-10",
+            "q_odds": 82.0,
+            "mc_q_pct": 2.3,
+            "ev": 1.85
+          },
+          {
+            "pair": "7-9",
+            "q_odds": 22.0,
+            "mc_q_pct": 10.7,
+            "ev": 1.85
+          }
+        ],
+        "pace_regime": "FAST"
+      },
       "runners": [
         {
           "no": 1,
@@ -251,6 +294,22 @@
             "margin_lengths": 0.6,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.57,
+            "avg_speed_kmh": 61.1,
+            "norm_avg_last400": 23.96,
+            "boxed_in_pct": 11.3,
+            "wide_trip_pct": 8.3,
+            "clean_trip_pct": 80.4,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.11,
+            "traffic_delay_sec": 0.051,
+            "trip_loss_sec": 0.161,
+            "mc_win_pct": 0.3,
+            "mc_top2_pct": 2.0,
+            "mc_top3_pct": 7.0,
+            "tactic": "6檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 6",
             "pedigree": "父:Derryn｜母:Waiana Gold｜外祖父:Gold Centre",
@@ -268,7 +327,23 @@
             "trials": [
               "2026-10-22 沙田 全天候 第2組 (何澤堯) 1200M 偵探之神 23.9 22.3 24.3 (1.10.52) 配備:",
               "2026-09-01 沙田 全天候 第3組 (黃智弘) 1200M 金勝名駒 23.8 22.8 24.5 (1.11.13) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.57,
+              "avg_speed_kmh": 61.1,
+              "norm_avg_last400": 23.96,
+              "boxed_in_pct": 11.3,
+              "wide_trip_pct": 8.3,
+              "clean_trip_pct": 80.4,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.11,
+              "traffic_delay_sec": 0.051,
+              "trip_loss_sec": 0.161,
+              "mc_win_pct": 0.3,
+              "mc_top2_pct": 2.0,
+              "mc_top3_pct": 7.0,
+              "tactic": "6檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -311,6 +386,22 @@
             "margin_lengths": 5.5,
             "tactic_note": "3檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.79,
+            "avg_speed_kmh": 60.5,
+            "norm_avg_last400": 24.53,
+            "boxed_in_pct": 13.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 87.0,
+            "extra_dist_m": 0.2,
+            "extra_dist_sec": 0.013,
+            "traffic_delay_sec": 0.049,
+            "trip_loss_sec": 0.062,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 1.0,
+            "mc_top3_pct": 3.0,
+            "tactic": "3檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:All Too Hard｜母:Waitemata Harbour｜外祖父:Smart Missile",
@@ -328,7 +419,23 @@
             "trials": [
               "2026-12-10 從化 全天候 第2組 (沙里扎) 1200M 錶之光速 25.7 23.1 23.7 (1.12.57) 配備:B",
               "2026-11-27 從化 草地 第10組 (湯瑪善) 1200M 久久為軍 24.5 22.9 23.4 (1.10.85) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.79,
+              "avg_speed_kmh": 60.5,
+              "norm_avg_last400": 24.53,
+              "boxed_in_pct": 13.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 87.0,
+              "extra_dist_m": 0.2,
+              "extra_dist_sec": 0.013,
+              "traffic_delay_sec": 0.049,
+              "trip_loss_sec": 0.062,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 1.0,
+              "mc_top3_pct": 3.0,
+              "tactic": "3檔二疊望空直路發力"
+            }
           }
         },
         {
@@ -371,6 +478,22 @@
             "margin_lengths": 4.4,
             "tactic_note": "7檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.76,
+            "avg_speed_kmh": 60.6,
+            "norm_avg_last400": 24.35,
+            "boxed_in_pct": 11.7,
+            "wide_trip_pct": 2.0,
+            "clean_trip_pct": 86.3,
+            "extra_dist_m": 1.9,
+            "extra_dist_sec": 0.114,
+            "traffic_delay_sec": 0.056,
+            "trip_loss_sec": 0.17,
+            "mc_win_pct": 11.7,
+            "mc_top2_pct": 23.7,
+            "mc_top3_pct": 38.3,
+            "tactic": "7檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Shalaa｜母:Lady Moura｜外祖父:Redoute's Choice",
@@ -388,7 +511,23 @@
             "trials": [
               "2026-10-16 沙田 全天候 第2組 (田泰安) 1200M 綠色鐵蹄 24.4 23.2 23.0 (1.10.67) 配備:",
               "2026-09-04 從化 草地 第2組 (希威森) 1000M 致力之城 13.4 21.4 22.4 (0.57.25) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.76,
+              "avg_speed_kmh": 60.6,
+              "norm_avg_last400": 24.35,
+              "boxed_in_pct": 11.7,
+              "wide_trip_pct": 2.0,
+              "clean_trip_pct": 86.3,
+              "extra_dist_m": 1.9,
+              "extra_dist_sec": 0.114,
+              "traffic_delay_sec": 0.056,
+              "trip_loss_sec": 0.17,
+              "mc_win_pct": 11.7,
+              "mc_top2_pct": 23.7,
+              "mc_top3_pct": 38.3,
+              "tactic": "7檔遮擋順移出外疊望空"
+            }
           }
         },
         {
@@ -431,6 +570,22 @@
             "margin_lengths": 5.0,
             "tactic_note": "11檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.66,
+            "avg_speed_kmh": 60.9,
+            "norm_avg_last400": 24.5,
+            "boxed_in_pct": 4.0,
+            "wide_trip_pct": 10.3,
+            "clean_trip_pct": 85.7,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.105,
+            "traffic_delay_sec": 0.015,
+            "trip_loss_sec": 0.12,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 1.0,
+            "mc_top3_pct": 3.0,
+            "tactic": "11檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 7",
             "pedigree": "父:All Too Hard｜母:Nubian｜外祖父:More Than Ready",
@@ -448,7 +603,23 @@
             "trials": [
               "2026-12-15 沙田 草地 第7組 (紀仁安) 1600M 良駒好友 25.2 23.5 25.5 24.2 (1.38.45) 配備:B",
               "2026-10-29 從化 全天候 第4組 (范領東) 1200M 良駒好友 25.5 22.7 23.1 (1.11.34) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.66,
+              "avg_speed_kmh": 60.9,
+              "norm_avg_last400": 24.5,
+              "boxed_in_pct": 4.0,
+              "wide_trip_pct": 10.3,
+              "clean_trip_pct": 85.7,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.105,
+              "traffic_delay_sec": 0.015,
+              "trip_loss_sec": 0.12,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 1.0,
+              "mc_top3_pct": 3.0,
+              "tactic": "11檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -491,6 +662,22 @@
             "margin_lengths": 6.1,
             "tactic_note": "1檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.7,
+            "avg_speed_kmh": 60.8,
+            "norm_avg_last400": 24.57,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 100.0,
+            "extra_dist_m": 0.3,
+            "extra_dist_sec": 0.02,
+            "traffic_delay_sec": 0.03,
+            "trip_loss_sec": 0.05,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.3,
+            "tactic": "1檔內欄省位待機移出"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Headwater｜母:Wicked｜外祖父:Bernardini",
@@ -508,7 +695,23 @@
             "trials": [
               "2026-10-05 從化 草地 第4組 (查本楠) 1000M 騰龍四海 13.6 21.3 21.8 (0.56.75) 配備:SR",
               "2026-09-18 從化 草地 第3組 (霍宏聲) 1000M 騰達勇士 13.8 21.8 22.7 (0.58.31) 配備:SR"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.7,
+              "avg_speed_kmh": 60.8,
+              "norm_avg_last400": 24.57,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 100.0,
+              "extra_dist_m": 0.3,
+              "extra_dist_sec": 0.02,
+              "traffic_delay_sec": 0.03,
+              "trip_loss_sec": 0.05,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.3,
+              "tactic": "1檔內欄省位待機移出"
+            }
           }
         },
         {
@@ -551,6 +754,22 @@
             "margin_lengths": 1.7,
             "tactic_note": "2檔順暢切入貼欄前列"
           },
+          "trip_physics": {
+            "avg_last400": 23.65,
+            "avg_speed_kmh": 60.9,
+            "norm_avg_last400": 24.17,
+            "boxed_in_pct": 33.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 66.3,
+            "extra_dist_m": 0.7,
+            "extra_dist_sec": 0.041,
+            "traffic_delay_sec": 0.114,
+            "trip_loss_sec": 0.155,
+            "mc_win_pct": 30.7,
+            "mc_top2_pct": 56.0,
+            "mc_top3_pct": 72.0,
+            "tactic": "2檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Deep Field｜母:Clearly｜外祖父:Invincible Spirit",
@@ -568,7 +787,23 @@
             "trials": [
               "2026-12-15 沙田 全天候 第10組 (金誠剛) 1200M 銳高 24.7 21.8 23.0 (1.09.52) 配備:",
               "2026-08-26 沙田 全天候 第3組 (潘頓) 1200M 咕嚕快跑 24.7 23.2 24.1 (1.12.00) 配備:P"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.65,
+              "avg_speed_kmh": 60.9,
+              "norm_avg_last400": 24.17,
+              "boxed_in_pct": 33.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 66.3,
+              "extra_dist_m": 0.7,
+              "extra_dist_sec": 0.041,
+              "traffic_delay_sec": 0.114,
+              "trip_loss_sec": 0.155,
+              "mc_win_pct": 30.7,
+              "mc_top2_pct": 56.0,
+              "mc_top3_pct": 72.0,
+              "tactic": "2檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -611,6 +846,22 @@
             "margin_lengths": 3.3,
             "tactic_note": "9檔內側無快馬順切領放"
           },
+          "trip_physics": {
+            "avg_last400": 23.65,
+            "avg_speed_kmh": 60.9,
+            "norm_avg_last400": 24.21,
+            "boxed_in_pct": 2.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 97.7,
+            "extra_dist_m": 0.3,
+            "extra_dist_sec": 0.017,
+            "traffic_delay_sec": 0.008,
+            "trip_loss_sec": 0.025,
+            "mc_win_pct": 21.0,
+            "mc_top2_pct": 41.0,
+            "mc_top3_pct": 55.7,
+            "tactic": "9檔內側無快馬順切領放"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 6",
             "pedigree": "父:Frosted｜母:Highchap Dancer｜外祖父:High Chaparral",
@@ -628,7 +879,23 @@
             "trials": [
               "2026-11-19 從化 全天候 第6組 (湯瑪善) 1200M 東方魅影 24.5 23.1 23.6 (1.11.27) 配備:XB",
               "2026-08-31 從化 草地 第9組 (楊明綸) 1200M 多彩多姿 24.4 22.6 24.5 (1.11.50) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.65,
+              "avg_speed_kmh": 60.9,
+              "norm_avg_last400": 24.21,
+              "boxed_in_pct": 2.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 97.7,
+              "extra_dist_m": 0.3,
+              "extra_dist_sec": 0.017,
+              "traffic_delay_sec": 0.008,
+              "trip_loss_sec": 0.025,
+              "mc_win_pct": 21.0,
+              "mc_top2_pct": 41.0,
+              "mc_top3_pct": 55.7,
+              "tactic": "9檔內側無快馬順切領放"
+            }
           }
         },
         {
@@ -671,6 +938,22 @@
             "margin_lengths": 2.2,
             "tactic_note": "10檔內側2快馬頂住恐走外疊"
           },
+          "trip_physics": {
+            "avg_last400": 23.82,
+            "avg_speed_kmh": 60.5,
+            "norm_avg_last400": 24.44,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 100.0,
+            "clean_trip_pct": 0.0,
+            "extra_dist_m": 4.1,
+            "extra_dist_sec": 0.246,
+            "traffic_delay_sec": 0.0,
+            "trip_loss_sec": 0.246,
+            "mc_win_pct": 1.0,
+            "mc_top2_pct": 4.7,
+            "mc_top3_pct": 12.0,
+            "tactic": "10檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Spieth｜母:Kharbouch｜外祖父:So You Think",
@@ -688,7 +971,23 @@
             "trials": [
               "2026-10-16 沙田 全天候 第3組 (霍宏聲) 1200M 銀亮濠俠 23.6 22.5 24.0 (1.10.18) 配備:B",
               "2026-09-01 沙田 全天候 第7組 (巴度) 1200M 開心旺財 24.3 23.1 24.0 (1.11.41) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.82,
+              "avg_speed_kmh": 60.5,
+              "norm_avg_last400": 24.44,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 100.0,
+              "clean_trip_pct": 0.0,
+              "extra_dist_m": 4.1,
+              "extra_dist_sec": 0.246,
+              "traffic_delay_sec": 0.0,
+              "trip_loss_sec": 0.246,
+              "mc_win_pct": 1.0,
+              "mc_top2_pct": 4.7,
+              "mc_top3_pct": 12.0,
+              "tactic": "10檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -731,6 +1030,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "12檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.53,
+            "avg_speed_kmh": 61.2,
+            "norm_avg_last400": 24.06,
+            "boxed_in_pct": 31.3,
+            "wide_trip_pct": 7.3,
+            "clean_trip_pct": 61.4,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.109,
+            "traffic_delay_sec": 0.133,
+            "trip_loss_sec": 0.242,
+            "mc_win_pct": 27.0,
+            "mc_top2_pct": 43.7,
+            "mc_top3_pct": 59.3,
+            "tactic": "12檔防前車轉弱受困遲望空"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 7",
             "pedigree": "父:Proisir｜母:Princess Raaj｜外祖父:Iffraaj",
@@ -748,7 +1063,23 @@
             "trials": [
               "2026-09-19 跑馬地 草地 第7組 (潘頓) 1200M 快樂之友 26.3 23.9 22.9 (1.13.15) 配備:PC",
               "2026-06-08 從化 草地 第3組 (沙里扎) 1000M 盈俊天下 13.6 22.4 23.1 (0.59.17) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.53,
+              "avg_speed_kmh": 61.2,
+              "norm_avg_last400": 24.06,
+              "boxed_in_pct": 31.3,
+              "wide_trip_pct": 7.3,
+              "clean_trip_pct": 61.4,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.109,
+              "traffic_delay_sec": 0.133,
+              "trip_loss_sec": 0.242,
+              "mc_win_pct": 27.0,
+              "mc_top2_pct": 43.7,
+              "mc_top3_pct": 59.3,
+              "tactic": "12檔防前車轉弱受困遲望空"
+            }
           }
         },
         {
@@ -791,6 +1122,22 @@
             "margin_lengths": 3.9,
             "tactic_note": "4檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.68,
+            "avg_speed_kmh": 60.8,
+            "norm_avg_last400": 24.05,
+            "boxed_in_pct": 18.3,
+            "wide_trip_pct": 4.3,
+            "clean_trip_pct": 77.4,
+            "extra_dist_m": 1.7,
+            "extra_dist_sec": 0.102,
+            "traffic_delay_sec": 0.073,
+            "trip_loss_sec": 0.175,
+            "mc_win_pct": 4.3,
+            "mc_top2_pct": 11.0,
+            "mc_top3_pct": 21.7,
+            "tactic": "4檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 9",
             "pedigree": "父:Fastnet Rock｜母:Legally Bay｜外祖父:Snippets",
@@ -808,7 +1155,23 @@
             "trials": [
               "2026-12-15 沙田 草地 第5組 (鍾易禮) 800M 北地烈馬 24.2 22.0 (0.46.23) 配備:B",
               "2026-11-23 從化 草地 第10組 (祖利曼) 1200M 總統輝煌 24.6 22.6 23.7 (1.10.99) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.68,
+              "avg_speed_kmh": 60.8,
+              "norm_avg_last400": 24.05,
+              "boxed_in_pct": 18.3,
+              "wide_trip_pct": 4.3,
+              "clean_trip_pct": 77.4,
+              "extra_dist_m": 1.7,
+              "extra_dist_sec": 0.102,
+              "traffic_delay_sec": 0.073,
+              "trip_loss_sec": 0.175,
+              "mc_win_pct": 4.3,
+              "mc_top2_pct": 11.0,
+              "mc_top3_pct": 21.7,
+              "tactic": "4檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -851,6 +1214,22 @@
             "margin_lengths": 2.8,
             "tactic_note": "5檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.75,
+            "avg_speed_kmh": 58.2,
+            "norm_avg_last400": 25.11,
+            "boxed_in_pct": 8.3,
+            "wide_trip_pct": 9.3,
+            "clean_trip_pct": 82.4,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.11,
+            "traffic_delay_sec": 0.035,
+            "trip_loss_sec": 0.145,
+            "mc_win_pct": 0.3,
+            "mc_top2_pct": 2.7,
+            "mc_top3_pct": 5.0,
+            "tactic": "5檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 7",
             "pedigree": "父:Unusual Suspect｜母:Delgatie Pearl｜外祖父:Perfectly Ready",
@@ -868,7 +1247,23 @@
             "trials": [
               "2026-12-18 從化 草地 第3組 (潘明輝) 1000M 綫路光芒 13.6 21.8 22.9 (0.58.31) 配備:",
               "2025-09-11 沙田 全天候 第5組 (希威森) 1200M 火悟空 24.2 22.9 23.2 (1.10.31) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.75,
+              "avg_speed_kmh": 58.2,
+              "norm_avg_last400": 25.11,
+              "boxed_in_pct": 8.3,
+              "wide_trip_pct": 9.3,
+              "clean_trip_pct": 82.4,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.11,
+              "traffic_delay_sec": 0.035,
+              "trip_loss_sec": 0.145,
+              "mc_win_pct": 0.3,
+              "mc_top2_pct": 2.7,
+              "mc_top3_pct": 5.0,
+              "tactic": "5檔遮擋順移出外疊望空"
+            }
           }
         },
         {
@@ -911,6 +1306,22 @@
             "margin_lengths": 1.1,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.08,
+            "avg_speed_kmh": 59.8,
+            "norm_avg_last400": 24.5,
+            "boxed_in_pct": 6.7,
+            "wide_trip_pct": 1.0,
+            "clean_trip_pct": 92.3,
+            "extra_dist_m": 1.9,
+            "extra_dist_sec": 0.112,
+            "traffic_delay_sec": 0.028,
+            "trip_loss_sec": 0.14,
+            "mc_win_pct": 3.7,
+            "mc_top2_pct": 13.3,
+            "mc_top3_pct": 22.7,
+            "tactic": "8檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 7",
             "pedigree": "父:Press Statement｜母:Max It Out｜外祖父:Northern Meteor",
@@ -928,7 +1339,23 @@
             "trials": [
               "2026-09-08 沙田 全天候 第8組 (班德禮) 1050M 開心福駒 16.2 22.1 22.8 (1.01.16) 配備:",
               "2026-03-27 從化 草地 第6組 (潘明輝) 1200M 魅力知福 25.7 23.3 23.2 (1.12.22) 配備:V"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.08,
+              "avg_speed_kmh": 59.8,
+              "norm_avg_last400": 24.5,
+              "boxed_in_pct": 6.7,
+              "wide_trip_pct": 1.0,
+              "clean_trip_pct": 92.3,
+              "extra_dist_m": 1.9,
+              "extra_dist_sec": 0.112,
+              "traffic_delay_sec": 0.028,
+              "trip_loss_sec": 0.14,
+              "mc_win_pct": 3.7,
+              "mc_top2_pct": 13.3,
+              "mc_top3_pct": 22.7,
+              "tactic": "8檔二疊望空直路發力"
+            }
           }
         }
       ]
@@ -1124,6 +1551,49 @@
         "10-12": 27.0,
         "11-12": 10.0
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "偏慢60%/正常30%/偏快10%",
+        "tactical_feedback": "已套用AI戰術修正(步速SLOW)",
+        "dangerous_fav": "1號北斗福星(W:4.2｜塞車82%/外疊0%)",
+        "top_traffic_risks": [
+          "1號北斗福星(塞82%/外0%/蝕0.35s)",
+          "10號玄宇宙(塞2%/外85%/蝕0.23s)",
+          "12號總統輝煌(塞40%/外0%/蝕0.19s)"
+        ],
+        "best_clean_trips": [
+          "5號鋁神(均末22.62s/望空87%)",
+          "8號龍騰盛世(均末23.23s/望空69%)",
+          "7號頑童(均末23.54s/望空81%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "1-5",
+            "q_odds": 36.0,
+            "mc_q_pct": 28.0,
+            "ev": 7.39
+          },
+          {
+            "pair": "1-6",
+            "q_odds": 27.0,
+            "mc_q_pct": 15.3,
+            "ev": 2.99
+          },
+          {
+            "pair": "5-12",
+            "q_odds": 68.0,
+            "mc_q_pct": 3.0,
+            "ev": 2.29
+          },
+          {
+            "pair": "6-11",
+            "q_odds": 76.0,
+            "mc_q_pct": 3.3,
+            "ev": 2.02
+          }
+        ],
+        "pace_regime": "SLOW"
+      },
       "runners": [
         {
           "no": 1,
@@ -1165,6 +1635,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "1檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.15,
+            "avg_speed_kmh": 62.2,
+            "norm_avg_last400": 23.32,
+            "boxed_in_pct": 82.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 17.7,
+            "extra_dist_m": 0.7,
+            "extra_dist_sec": 0.043,
+            "traffic_delay_sec": 0.312,
+            "trip_loss_sec": 0.355,
+            "mc_win_pct": 29.0,
+            "mc_top2_pct": 52.3,
+            "mc_top3_pct": 74.7,
+            "tactic": "1檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "愛爾蘭 / 4",
             "pedigree": "父:Acclamation｜母:Heavenly Note｜外祖父:Dutch Art",
@@ -1182,7 +1668,23 @@
             "trials": [
               "2026-08-31 從化 草地 第7組 (巴度) 1200M 東來欣賞 24.9 22.4 23.1 (1.10.44) 配備:",
               "2026-06-11 沙田 全天候 第2組 (田泰安) 1200M 小鳥天堂 23.8 22.3 23.4 (1.09.51) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.15,
+              "avg_speed_kmh": 62.2,
+              "norm_avg_last400": 23.32,
+              "boxed_in_pct": 82.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 17.7,
+              "extra_dist_m": 0.7,
+              "extra_dist_sec": 0.043,
+              "traffic_delay_sec": 0.312,
+              "trip_loss_sec": 0.355,
+              "mc_win_pct": 29.0,
+              "mc_top2_pct": 52.3,
+              "mc_top3_pct": 74.7,
+              "tactic": "1檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -1225,6 +1727,22 @@
             "margin_lengths": 11.8,
             "tactic_note": "10檔內側無快馬順切領放"
           },
+          "trip_physics": {
+            "avg_last400": 23.62,
+            "avg_speed_kmh": 61.0,
+            "norm_avg_last400": 23.89,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 100.0,
+            "extra_dist_m": 0.5,
+            "extra_dist_sec": 0.031,
+            "traffic_delay_sec": 0.0,
+            "trip_loss_sec": 0.031,
+            "mc_win_pct": 0.3,
+            "mc_top2_pct": 2.7,
+            "mc_top3_pct": 7.0,
+            "tactic": "10檔內側無快馬順切領放"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Dundeel｜母:Elegant Composure｜外祖父:Bradbury's Luck",
@@ -1242,7 +1760,23 @@
             "trials": [
               "2026-11-17 沙田 全天候 第2組 (艾道拿) 1200M 輝煌精英 24.2 22.2 22.7 (1.09.17) 配備:CP",
               "2026-11-02 從化 草地 第8組 (周俊樂) 1200M 川河煌駒 24.1 22.7 23.2 (1.10.06) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.62,
+              "avg_speed_kmh": 61.0,
+              "norm_avg_last400": 23.89,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 100.0,
+              "extra_dist_m": 0.5,
+              "extra_dist_sec": 0.031,
+              "traffic_delay_sec": 0.0,
+              "trip_loss_sec": 0.031,
+              "mc_win_pct": 0.3,
+              "mc_top2_pct": 2.7,
+              "mc_top3_pct": 7.0,
+              "tactic": "10檔內側無快馬順切領放"
+            }
           }
         },
         {
@@ -1285,6 +1819,22 @@
             "margin_lengths": 11.2,
             "tactic_note": "5檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.13,
+            "avg_speed_kmh": 59.7,
+            "norm_avg_last400": 24.22,
+            "boxed_in_pct": 4.7,
+            "wide_trip_pct": 4.0,
+            "clean_trip_pct": 91.3,
+            "extra_dist_m": 1.6,
+            "extra_dist_sec": 0.094,
+            "traffic_delay_sec": 0.016,
+            "trip_loss_sec": 0.11,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.3,
+            "mc_top3_pct": 0.7,
+            "tactic": "5檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 7",
             "pedigree": "父:Sacred Falls｜母:La Praline｜外祖父:Anabaa",
@@ -1302,7 +1852,23 @@
             "trials": [
               "2026-11-12 從化 全天候 第4組 (祖利曼) 1200M 本領非凡 24.9 22.8 24.1 (1.11.87) 配備:",
               "2026-09-10 從化 全天候 第2組 (祖利曼) 1200M 競駿輝煌 24.6 22.3 23.5 (1.10.40) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.13,
+              "avg_speed_kmh": 59.7,
+              "norm_avg_last400": 24.22,
+              "boxed_in_pct": 4.7,
+              "wide_trip_pct": 4.0,
+              "clean_trip_pct": 91.3,
+              "extra_dist_m": 1.6,
+              "extra_dist_sec": 0.094,
+              "traffic_delay_sec": 0.016,
+              "trip_loss_sec": 0.11,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.3,
+              "mc_top3_pct": 0.7,
+              "tactic": "5檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -1345,6 +1911,22 @@
             "margin_lengths": 11.4,
             "tactic_note": "9檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 24.54,
+            "avg_speed_kmh": 58.7,
+            "norm_avg_last400": 24.8,
+            "boxed_in_pct": 3.3,
+            "wide_trip_pct": 14.0,
+            "clean_trip_pct": 82.7,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.109,
+            "traffic_delay_sec": 0.011,
+            "trip_loss_sec": 0.12,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "9檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:The Autumn Sun｜母:Stormy Victoria｜外祖父:Stormy River",
@@ -1362,7 +1944,23 @@
             "trials": [
               "2026-12-04 從化 草地 第8組 (蔡明紹) 1200M 好友心得 25.7 22.7 22.6 (1.11.08) 配備:",
               "2026-10-05 從化 草地 第8組 (霍宏聲) 1200M 天時威威 25.2 23.1 23.2 (1.11.55) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.54,
+              "avg_speed_kmh": 58.7,
+              "norm_avg_last400": 24.8,
+              "boxed_in_pct": 3.3,
+              "wide_trip_pct": 14.0,
+              "clean_trip_pct": 82.7,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.109,
+              "traffic_delay_sec": 0.011,
+              "trip_loss_sec": 0.12,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "9檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -1405,6 +2003,22 @@
             "margin_lengths": 0.8,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 22.62,
+            "avg_speed_kmh": 63.7,
+            "norm_avg_last400": 23.2,
+            "boxed_in_pct": 3.3,
+            "wide_trip_pct": 10.0,
+            "clean_trip_pct": 86.7,
+            "extra_dist_m": 2.0,
+            "extra_dist_sec": 0.118,
+            "traffic_delay_sec": 0.06,
+            "trip_loss_sec": 0.178,
+            "mc_win_pct": 34.7,
+            "mc_top2_pct": 63.3,
+            "mc_top3_pct": 78.0,
+            "tactic": "6檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Territories｜母:St Gallen｜外祖父:Commands",
@@ -1422,7 +2036,23 @@
             "trials": [
               "2026-11-20 沙田 全天候 第1組 (霍宏聲) 1200M 偵探之神 23.8 21.3 23.1 (1.08.25) 配備:B/XB",
               "2026-09-03 沙田 全天候 第2組 (艾兆禮) 1200M 幸運大夫 24.5 22.2 22.9 (1.09.61) 配備:B/XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.62,
+              "avg_speed_kmh": 63.7,
+              "norm_avg_last400": 23.2,
+              "boxed_in_pct": 3.3,
+              "wide_trip_pct": 10.0,
+              "clean_trip_pct": 86.7,
+              "extra_dist_m": 2.0,
+              "extra_dist_sec": 0.118,
+              "traffic_delay_sec": 0.06,
+              "trip_loss_sec": 0.178,
+              "mc_win_pct": 34.7,
+              "mc_top2_pct": 63.3,
+              "mc_top3_pct": 78.0,
+              "tactic": "6檔二疊望空直路發力"
+            }
           }
         },
         {
@@ -1465,6 +2095,22 @@
             "margin_lengths": 1.5,
             "tactic_note": "11檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 22.86,
+            "avg_speed_kmh": 63.0,
+            "norm_avg_last400": 23.36,
+            "boxed_in_pct": 29.3,
+            "wide_trip_pct": 11.7,
+            "clean_trip_pct": 59.0,
+            "extra_dist_m": 1.9,
+            "extra_dist_sec": 0.112,
+            "traffic_delay_sec": 0.147,
+            "trip_loss_sec": 0.259,
+            "mc_win_pct": 25.7,
+            "mc_top2_pct": 48.7,
+            "mc_top3_pct": 64.0,
+            "tactic": "11檔防前車轉弱受困遲望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Too Darn Hot｜母:River Jewel｜外祖父:Snitzel",
@@ -1482,7 +2128,23 @@
             "trials": [
               "2026-08-31 從化 草地 第7組 (艾道拿) 1200M 東來欣賞 24.9 22.4 23.1 (1.10.44) 配備:V/XB",
               "2025-12-09 沙田 全天候 第3組 (艾道拿) 1200M 賢知友您 24.6 22.5 22.9 (1.10.02) 配備:CP/XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.86,
+              "avg_speed_kmh": 63.0,
+              "norm_avg_last400": 23.36,
+              "boxed_in_pct": 29.3,
+              "wide_trip_pct": 11.7,
+              "clean_trip_pct": 59.0,
+              "extra_dist_m": 1.9,
+              "extra_dist_sec": 0.112,
+              "traffic_delay_sec": 0.147,
+              "trip_loss_sec": 0.259,
+              "mc_win_pct": 25.7,
+              "mc_top2_pct": 48.7,
+              "mc_top3_pct": 64.0,
+              "tactic": "11檔防前車轉弱受困遲望空"
+            }
           }
         },
         {
@@ -1525,6 +2187,22 @@
             "margin_lengths": 4.9,
             "tactic_note": "4檔順暢切入貼欄前列"
           },
+          "trip_physics": {
+            "avg_last400": 23.54,
+            "avg_speed_kmh": 61.2,
+            "norm_avg_last400": 24.14,
+            "boxed_in_pct": 18.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 81.3,
+            "extra_dist_m": 1.0,
+            "extra_dist_sec": 0.062,
+            "traffic_delay_sec": 0.06,
+            "trip_loss_sec": 0.122,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 1.0,
+            "mc_top3_pct": 5.7,
+            "tactic": "4檔順暢切入前列省位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Toronado｜母:Enchanted Dawn｜外祖父:War Front",
@@ -1542,7 +2220,23 @@
             "trials": [
               "2026-11-26 沙田 全天候 第4組 (楊明綸) 1200M 銳高 24.6 21.9 23.1 (1.09.63) 配備:H",
               "2026-09-02 沙田 全天候 第2組 (楊明綸) 1200M 頑童 24.5 22.8 23.6 (1.10.91) 配備:H"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.54,
+              "avg_speed_kmh": 61.2,
+              "norm_avg_last400": 24.14,
+              "boxed_in_pct": 18.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 81.3,
+              "extra_dist_m": 1.0,
+              "extra_dist_sec": 0.062,
+              "traffic_delay_sec": 0.06,
+              "trip_loss_sec": 0.122,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 1.0,
+              "mc_top3_pct": 5.7,
+              "tactic": "4檔順暢切入前列省位"
+            }
           }
         },
         {
@@ -1585,6 +2279,22 @@
             "margin_lengths": 11.6,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.23,
+            "avg_speed_kmh": 62.0,
+            "norm_avg_last400": 24.04,
+            "boxed_in_pct": 24.7,
+            "wide_trip_pct": 6.0,
+            "clean_trip_pct": 69.3,
+            "extra_dist_m": 1.7,
+            "extra_dist_sec": 0.104,
+            "traffic_delay_sec": 0.106,
+            "trip_loss_sec": 0.21,
+            "mc_win_pct": 3.0,
+            "mc_top2_pct": 9.3,
+            "mc_top3_pct": 17.0,
+            "tactic": "8檔防前車轉弱受困遲望空"
+          },
           "gemini_brief": {
             "age_origin": "美國 / 3",
             "pedigree": "父:Global Campaign｜母:More Royalty｜外祖父:More Than Ready",
@@ -1601,7 +2311,23 @@
             "trials": [
               "2026-12-08 沙田 全天候 第4組 (希威森) 1200M 新力飆 25.1 23.0 24.6 (1.12.78) 配備:",
               "2026-11-24 沙田 全天候 第3組 (希威森) 1200M 綠茵明珠 24.1 22.8 24.8 (1.11.78) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.23,
+              "avg_speed_kmh": 62.0,
+              "norm_avg_last400": 24.04,
+              "boxed_in_pct": 24.7,
+              "wide_trip_pct": 6.0,
+              "clean_trip_pct": 69.3,
+              "extra_dist_m": 1.7,
+              "extra_dist_sec": 0.104,
+              "traffic_delay_sec": 0.106,
+              "trip_loss_sec": 0.21,
+              "mc_win_pct": 3.0,
+              "mc_top2_pct": 9.3,
+              "mc_top3_pct": 17.0,
+              "tactic": "8檔防前車轉弱受困遲望空"
+            }
           }
         },
         {
@@ -1644,6 +2370,22 @@
             "margin_lengths": 5.1,
             "tactic_note": "3檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 24.08,
+            "avg_speed_kmh": 59.8,
+            "norm_avg_last400": 24.07,
+            "boxed_in_pct": 26.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 74.0,
+            "extra_dist_m": 0.6,
+            "extra_dist_sec": 0.034,
+            "traffic_delay_sec": 0.109,
+            "trip_loss_sec": 0.143,
+            "mc_win_pct": 1.3,
+            "mc_top2_pct": 6.0,
+            "mc_top3_pct": 15.3,
+            "tactic": "3檔內欄省位待機移出"
+          },
           "gemini_brief": {
             "age_origin": "愛爾蘭 / 4",
             "pedigree": "父:Starspangledbanner｜母:Margarita｜外祖父:Marju",
@@ -1661,7 +2403,23 @@
             "trials": [
               "2026-11-27 從化 草地 第10組 (愛民) 1200M 久久為軍 24.5 22.9 23.4 (1.10.85) 配備:",
               "2026-09-24 從化 全天候 第1組 (哥拉利) 1200M 龍之悅 27.0 23.5 22.1 (1.12.69) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.08,
+              "avg_speed_kmh": 59.8,
+              "norm_avg_last400": 24.07,
+              "boxed_in_pct": 26.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 74.0,
+              "extra_dist_m": 0.6,
+              "extra_dist_sec": 0.034,
+              "traffic_delay_sec": 0.109,
+              "trip_loss_sec": 0.143,
+              "mc_win_pct": 1.3,
+              "mc_top2_pct": 6.0,
+              "mc_top3_pct": 15.3,
+              "tactic": "3檔內欄省位待機移出"
+            }
           }
         },
         {
@@ -1704,6 +2462,22 @@
             "margin_lengths": 5.3,
             "tactic_note": "12檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 24.09,
+            "avg_speed_kmh": 59.8,
+            "norm_avg_last400": 24.56,
+            "boxed_in_pct": 2.3,
+            "wide_trip_pct": 85.0,
+            "clean_trip_pct": 12.7,
+            "extra_dist_m": 3.8,
+            "extra_dist_sec": 0.225,
+            "traffic_delay_sec": 0.009,
+            "trip_loss_sec": 0.234,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.7,
+            "mc_top3_pct": 1.3,
+            "tactic": "12檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Maurice｜母:Holiday Romance｜外祖父:Snitzel",
@@ -1721,7 +2495,23 @@
             "trials": [
               "2026-12-04 從化 草地 第6組 (梁家俊) 1600M 銳逸 26.3 23.7 23.8 24.1 (1.37.99) 配備:H",
               "2026-08-30 沙田 草地 第5組 (何澤堯) 1000M 烈焰光芒 13.6 21.1 23.2 (0.57.95) 配備:H"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.09,
+              "avg_speed_kmh": 59.8,
+              "norm_avg_last400": 24.56,
+              "boxed_in_pct": 2.3,
+              "wide_trip_pct": 85.0,
+              "clean_trip_pct": 12.7,
+              "extra_dist_m": 3.8,
+              "extra_dist_sec": 0.225,
+              "traffic_delay_sec": 0.009,
+              "trip_loss_sec": 0.234,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.7,
+              "mc_top3_pct": 1.3,
+              "tactic": "12檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -1764,6 +2554,22 @@
             "margin_lengths": 3.9,
             "tactic_note": "7檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.63,
+            "avg_speed_kmh": 60.9,
+            "norm_avg_last400": 24.0,
+            "boxed_in_pct": 18.3,
+            "wide_trip_pct": 13.7,
+            "clean_trip_pct": 68.0,
+            "extra_dist_m": 1.9,
+            "extra_dist_sec": 0.115,
+            "traffic_delay_sec": 0.088,
+            "trip_loss_sec": 0.203,
+            "mc_win_pct": 4.0,
+            "mc_top2_pct": 9.7,
+            "mc_top3_pct": 21.3,
+            "tactic": "7檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Toronado｜母:Forever The Chill｜外祖父:Choisir",
@@ -1781,7 +2587,23 @@
             "trials": [
               "2026-12-01 沙田 全天候 第3組 (巴度) 1200M 成就非凡 25.3 23.4 22.9 (1.11.60) 配備:V",
               "2026-10-13 沙田 草地 第7組 (巫顯東) 1600M 愛心萬里 25.1 23.2 25.2 24.3 (1.37.87) 配備:V"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.63,
+              "avg_speed_kmh": 60.9,
+              "norm_avg_last400": 24.0,
+              "boxed_in_pct": 18.3,
+              "wide_trip_pct": 13.7,
+              "clean_trip_pct": 68.0,
+              "extra_dist_m": 1.9,
+              "extra_dist_sec": 0.115,
+              "traffic_delay_sec": 0.088,
+              "trip_loss_sec": 0.203,
+              "mc_win_pct": 4.0,
+              "mc_top2_pct": 9.7,
+              "mc_top3_pct": 21.3,
+              "tactic": "7檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -1824,6 +2646,22 @@
             "margin_lengths": 3.6,
             "tactic_note": "2檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.96,
+            "avg_speed_kmh": 60.1,
+            "norm_avg_last400": 24.41,
+            "boxed_in_pct": 40.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 60.0,
+            "extra_dist_m": 0.7,
+            "extra_dist_sec": 0.041,
+            "traffic_delay_sec": 0.146,
+            "trip_loss_sec": 0.187,
+            "mc_win_pct": 2.0,
+            "mc_top2_pct": 6.0,
+            "mc_top3_pct": 15.0,
+            "tactic": "2檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 3",
             "pedigree": "父:Ardad｜母:Minwah｜外祖父:Oasis Dream",
@@ -1841,7 +2679,23 @@
             "trials": [
               "2026-11-23 從化 草地 第10組 (黃智弘) 1200M 總統輝煌 24.6 22.6 23.7 (1.10.99) 配備:",
               "2026-09-19 跑馬地 草地 第2組 (金誠剛) 1700M 嘉應勇將 34.4 24.7 25.4 23.7 (1.48.29) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.96,
+              "avg_speed_kmh": 60.1,
+              "norm_avg_last400": 24.41,
+              "boxed_in_pct": 40.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 60.0,
+              "extra_dist_m": 0.7,
+              "extra_dist_sec": 0.041,
+              "traffic_delay_sec": 0.146,
+              "trip_loss_sec": 0.187,
+              "mc_win_pct": 2.0,
+              "mc_top2_pct": 6.0,
+              "mc_top3_pct": 15.0,
+              "tactic": "2檔貼欄防前車減速塞車"
+            }
           }
         }
       ]
@@ -2037,6 +2891,37 @@
         "10-12": 2.8,
         "11-12": 14.0
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "正常55%/偏快25%/偏慢20%",
+        "tactical_feedback": "已套用AI戰術修正(步速NORMAL)",
+        "dangerous_fav": "12號捷威(W:3.5｜塞車35%/外疊8%)",
+        "top_traffic_risks": [
+          "3號安帝(塞50%/外0%/蝕0.23s)",
+          "12號捷威(塞35%/外8%/蝕0.27s)",
+          "4號駿夢飛凡(塞37%/外0%/蝕0.17s)"
+        ],
+        "best_clean_trips": [
+          "1號展雄志(均末23.18s/望空78%)",
+          "2號好實力(均末23.7s/望空79%)",
+          "7號豐辰(均末23.79s/望空71%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "5-12",
+            "q_odds": 41.0,
+            "mc_q_pct": 10.0,
+            "ev": 2.99
+          },
+          {
+            "pair": "10-12",
+            "q_odds": 6.6,
+            "mc_q_pct": 39.0,
+            "ev": 1.98
+          }
+        ],
+        "pace_regime": "NORMAL"
+      },
       "runners": [
         {
           "no": 1,
@@ -2078,6 +2963,22 @@
             "margin_lengths": 9.3,
             "tactic_note": "9檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.18,
+            "avg_speed_kmh": 62.1,
+            "norm_avg_last400": 23.64,
+            "boxed_in_pct": 13.0,
+            "wide_trip_pct": 9.3,
+            "clean_trip_pct": 77.7,
+            "extra_dist_m": 2.1,
+            "extra_dist_sec": 0.127,
+            "traffic_delay_sec": 0.059,
+            "trip_loss_sec": 0.186,
+            "mc_win_pct": 2.3,
+            "mc_top2_pct": 6.7,
+            "mc_top3_pct": 19.0,
+            "tactic": "9檔防前車轉弱受困遲望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Grunt｜母:Pickpocket｜外祖父:High Chaparral",
@@ -2095,7 +2996,23 @@
             "trials": [
               "2026-12-04 從化 草地 第5組 (艾道拿) 1600M 安帝 25.8 23.8 23.7 23.4 (1.36.74) 配備:H",
               "2026-09-25 沙田 全天候 第1組 (艾道拿) 1200M 祝願 24.8 23.0 23.4 (1.11.24) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.18,
+              "avg_speed_kmh": 62.1,
+              "norm_avg_last400": 23.64,
+              "boxed_in_pct": 13.0,
+              "wide_trip_pct": 9.3,
+              "clean_trip_pct": 77.7,
+              "extra_dist_m": 2.1,
+              "extra_dist_sec": 0.127,
+              "traffic_delay_sec": 0.059,
+              "trip_loss_sec": 0.186,
+              "mc_win_pct": 2.3,
+              "mc_top2_pct": 6.7,
+              "mc_top3_pct": 19.0,
+              "tactic": "9檔防前車轉弱受困遲望空"
+            }
           }
         },
         {
@@ -2138,6 +3055,22 @@
             "margin_lengths": 8.3,
             "tactic_note": "1檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.7,
+            "avg_speed_kmh": 60.8,
+            "norm_avg_last400": 24.14,
+            "boxed_in_pct": 21.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 79.0,
+            "extra_dist_m": 0.5,
+            "extra_dist_sec": 0.029,
+            "traffic_delay_sec": 0.088,
+            "trip_loss_sec": 0.117,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.3,
+            "mc_top3_pct": 0.3,
+            "tactic": "1檔內欄省位待機移出"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 4",
             "pedigree": "父:Time Test｜母:Naive｜外祖父:Nayef",
@@ -2155,7 +3088,23 @@
             "trials": [
               "2026-09-11 沙田 全天候 第2組 (周俊樂) 1200M 包裝戰仕 23.9 22.7 23.8 (1.10.41) 配備:",
               "2026-08-30 沙田 草地 第1組 (周俊樂) 1000M 嘉應高昇 13.5 20.8 22.4 (0.56.73) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.7,
+              "avg_speed_kmh": 60.8,
+              "norm_avg_last400": 24.14,
+              "boxed_in_pct": 21.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 79.0,
+              "extra_dist_m": 0.5,
+              "extra_dist_sec": 0.029,
+              "traffic_delay_sec": 0.088,
+              "trip_loss_sec": 0.117,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.3,
+              "mc_top3_pct": 0.3,
+              "tactic": "1檔內欄省位待機移出"
+            }
           }
         },
         {
@@ -2198,6 +3147,22 @@
             "margin_lengths": 8.5,
             "tactic_note": "3檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.28,
+            "avg_speed_kmh": 61.9,
+            "norm_avg_last400": 23.59,
+            "boxed_in_pct": 49.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 50.3,
+            "extra_dist_m": 0.6,
+            "extra_dist_sec": 0.038,
+            "traffic_delay_sec": 0.191,
+            "trip_loss_sec": 0.229,
+            "mc_win_pct": 3.3,
+            "mc_top2_pct": 10.3,
+            "mc_top3_pct": 19.0,
+            "tactic": "3檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 4",
             "pedigree": "父:Dubawi｜母:Desert Flyer｜外祖父:Shamardal",
@@ -2215,7 +3180,23 @@
             "trials": [
               "2026-12-04 從化 草地 第5組 (楊明綸) 1600M 安帝 25.8 23.8 23.7 23.4 (1.36.74) 配備:XB",
               "2026-11-12 從化 全天候 第1組 (楊明綸) 1200M 超勁赤兔 25.9 22.5 22.8 (1.11.21) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.28,
+              "avg_speed_kmh": 61.9,
+              "norm_avg_last400": 23.59,
+              "boxed_in_pct": 49.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 50.3,
+              "extra_dist_m": 0.6,
+              "extra_dist_sec": 0.038,
+              "traffic_delay_sec": 0.191,
+              "trip_loss_sec": 0.229,
+              "mc_win_pct": 3.3,
+              "mc_top2_pct": 10.3,
+              "mc_top3_pct": 19.0,
+              "tactic": "3檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -2258,6 +3239,22 @@
             "margin_lengths": 10.1,
             "tactic_note": "5檔順暢切入貼欄前列"
           },
+          "trip_physics": {
+            "avg_last400": 23.47,
+            "avg_speed_kmh": 61.4,
+            "norm_avg_last400": 24.15,
+            "boxed_in_pct": 37.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 63.0,
+            "extra_dist_m": 0.5,
+            "extra_dist_sec": 0.029,
+            "traffic_delay_sec": 0.138,
+            "trip_loss_sec": 0.167,
+            "mc_win_pct": 1.0,
+            "mc_top2_pct": 1.3,
+            "mc_top3_pct": 5.3,
+            "tactic": "5檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 4",
             "pedigree": "父:Savabeel｜母:Happily｜外祖父:Pins",
@@ -2273,7 +3270,23 @@
             "trials": [
               "2026-12-03 沙田 全天候 第1組 (梁家俊) 1200M 友瑩仁 23.8 21.9 22.8 (1.08.50) 配備:",
               "2026-11-05 沙田 全天候 第1組 (梁家俊) 1200M 雪毽神駒 24.0 22.2 23.2 (1.09.42) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.47,
+              "avg_speed_kmh": 61.4,
+              "norm_avg_last400": 24.15,
+              "boxed_in_pct": 37.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 63.0,
+              "extra_dist_m": 0.5,
+              "extra_dist_sec": 0.029,
+              "traffic_delay_sec": 0.138,
+              "trip_loss_sec": 0.167,
+              "mc_win_pct": 1.0,
+              "mc_top2_pct": 1.3,
+              "mc_top3_pct": 5.3,
+              "tactic": "5檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -2316,6 +3329,22 @@
             "margin_lengths": 8.9,
             "tactic_note": "12檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 24.06,
+            "avg_speed_kmh": 59.9,
+            "norm_avg_last400": 24.4,
+            "boxed_in_pct": 16.0,
+            "wide_trip_pct": 12.0,
+            "clean_trip_pct": 72.0,
+            "extra_dist_m": 2.3,
+            "extra_dist_sec": 0.139,
+            "traffic_delay_sec": 0.072,
+            "trip_loss_sec": 0.211,
+            "mc_win_pct": 4.0,
+            "mc_top2_pct": 16.7,
+            "mc_top3_pct": 31.0,
+            "tactic": "12檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 4",
             "pedigree": "父:Too Darn Hot｜母:Eastern Belle｜外祖父:Champs Elysees",
@@ -2333,7 +3362,23 @@
             "trials": [
               "2026-11-24 沙田 全天候 第1組 (麥文堅) 1200M 樂勝天下 24.5 23.5 23.4 (1.11.41) 配備:",
               "2026-11-06 從化 草地 第4組 (黃智弘) 1600M 皇者威楓 25.3 24.5 25.0 23.2 (1.38.02) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.06,
+              "avg_speed_kmh": 59.9,
+              "norm_avg_last400": 24.4,
+              "boxed_in_pct": 16.0,
+              "wide_trip_pct": 12.0,
+              "clean_trip_pct": 72.0,
+              "extra_dist_m": 2.3,
+              "extra_dist_sec": 0.139,
+              "traffic_delay_sec": 0.072,
+              "trip_loss_sec": 0.211,
+              "mc_win_pct": 4.0,
+              "mc_top2_pct": 16.7,
+              "mc_top3_pct": 31.0,
+              "tactic": "12檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -2376,6 +3421,22 @@
             "margin_lengths": 9.7,
             "tactic_note": "11檔跟隨內側快馬切入二疊遮擋"
           },
+          "trip_physics": {
+            "avg_last400": 22.98,
+            "avg_speed_kmh": 62.7,
+            "norm_avg_last400": 23.6,
+            "boxed_in_pct": 3.3,
+            "wide_trip_pct": 37.7,
+            "clean_trip_pct": 59.0,
+            "extra_dist_m": 3.0,
+            "extra_dist_sec": 0.179,
+            "traffic_delay_sec": 0.01,
+            "trip_loss_sec": 0.189,
+            "mc_win_pct": 5.3,
+            "mc_top2_pct": 24.0,
+            "mc_top3_pct": 43.7,
+            "tactic": "11檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "南非 / 6",
             "pedigree": "父:Flower Alley｜母:Amur Affair｜外祖父:Tiger Ridge",
@@ -2393,7 +3454,23 @@
             "trials": [
               "2026-11-27 從化 草地 第6組 (蔡明紹) 1600M 一定超 24.4 23.9 24.6 24.4 (1.37.37) 配備:",
               "2026-11-06 從化 草地 第4組 (蔡明紹) 1600M 皇者威楓 25.3 24.5 25.0 23.2 (1.38.02) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.98,
+              "avg_speed_kmh": 62.7,
+              "norm_avg_last400": 23.6,
+              "boxed_in_pct": 3.3,
+              "wide_trip_pct": 37.7,
+              "clean_trip_pct": 59.0,
+              "extra_dist_m": 3.0,
+              "extra_dist_sec": 0.179,
+              "traffic_delay_sec": 0.01,
+              "trip_loss_sec": 0.189,
+              "mc_win_pct": 5.3,
+              "mc_top2_pct": 24.0,
+              "mc_top3_pct": 43.7,
+              "tactic": "11檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -2436,6 +3513,22 @@
             "margin_lengths": 8.7,
             "tactic_note": "2檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.79,
+            "avg_speed_kmh": 60.5,
+            "norm_avg_last400": 24.22,
+            "boxed_in_pct": 29.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 71.0,
+            "extra_dist_m": 0.7,
+            "extra_dist_sec": 0.04,
+            "traffic_delay_sec": 0.107,
+            "trip_loss_sec": 0.147,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 1.3,
+            "mc_top3_pct": 3.3,
+            "tactic": "2檔內欄省位待機移出"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Almanzor｜母:Holly Holy｜外祖父:Dylan Thomas",
@@ -2453,7 +3546,23 @@
             "trials": [
               "2026-09-07 從化 草地 第8組 (蔡明紹) 1200M 小霸王 25.6 22.8 22.6 (1.11.01) 配備:H",
               "2026-08-25 從化 草地 第3組 (楊東俊) 1200M 潮州精神 25.7 22.9 23.5 (1.12.14) 配備:H"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.79,
+              "avg_speed_kmh": 60.5,
+              "norm_avg_last400": 24.22,
+              "boxed_in_pct": 29.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 71.0,
+              "extra_dist_m": 0.7,
+              "extra_dist_sec": 0.04,
+              "traffic_delay_sec": 0.107,
+              "trip_loss_sec": 0.147,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 1.3,
+              "mc_top3_pct": 3.3,
+              "tactic": "2檔內欄省位待機移出"
+            }
           }
         },
         {
@@ -2496,6 +3605,22 @@
             "margin_lengths": 9.1,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.04,
+            "avg_speed_kmh": 59.9,
+            "norm_avg_last400": 24.36,
+            "boxed_in_pct": 1.3,
+            "wide_trip_pct": 8.7,
+            "clean_trip_pct": 90.0,
+            "extra_dist_m": 1.9,
+            "extra_dist_sec": 0.116,
+            "traffic_delay_sec": 0.015,
+            "trip_loss_sec": 0.131,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 1.3,
+            "mc_top3_pct": 3.0,
+            "tactic": "8檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 8",
             "pedigree": "父:Tavistock｜母:Tempting Delight｜外祖父:Northern Meteor",
@@ -2513,7 +3638,23 @@
             "trials": [
               "2026-09-18 從化 草地 第4組 (梁家俊) 1600M 火流星 25.7 24.1 24.2 23.5 (1.37.55) 配備:B",
               "2026-09-07 從化 草地 第7組 (梁家俊) 1600M 快路 25.6 24.9 24.7 23.0 (1.38.21) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.04,
+              "avg_speed_kmh": 59.9,
+              "norm_avg_last400": 24.36,
+              "boxed_in_pct": 1.3,
+              "wide_trip_pct": 8.7,
+              "clean_trip_pct": 90.0,
+              "extra_dist_m": 1.9,
+              "extra_dist_sec": 0.116,
+              "traffic_delay_sec": 0.015,
+              "trip_loss_sec": 0.131,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 1.3,
+              "mc_top3_pct": 3.0,
+              "tactic": "8檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -2556,6 +3697,22 @@
             "margin_lengths": 9.9,
             "tactic_note": "7檔跟隨內側快馬切入二疊遮擋"
           },
+          "trip_physics": {
+            "avg_last400": 24.31,
+            "avg_speed_kmh": 59.2,
+            "norm_avg_last400": 24.86,
+            "boxed_in_pct": 1.0,
+            "wide_trip_pct": 3.0,
+            "clean_trip_pct": 96.0,
+            "extra_dist_m": 0.7,
+            "extra_dist_sec": 0.042,
+            "traffic_delay_sec": 0.002,
+            "trip_loss_sec": 0.044,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 1.3,
+            "mc_top3_pct": 5.0,
+            "tactic": "7檔內側無快馬順切領放"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Sweynesse｜母:Perfect Beat｜外祖父:Magnus",
@@ -2573,7 +3730,23 @@
             "trials": [
               "2026-10-30 沙田 全天候 第2組 (班德禮) 1200M 赤雲駒 25.0 22.8 22.3 (1.10.10) 配備:",
               "2026-09-01 沙田 全天候 第3組 (班德禮) 1200M 金勝名駒 23.8 22.8 24.5 (1.11.13) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.31,
+              "avg_speed_kmh": 59.2,
+              "norm_avg_last400": 24.86,
+              "boxed_in_pct": 1.0,
+              "wide_trip_pct": 3.0,
+              "clean_trip_pct": 96.0,
+              "extra_dist_m": 0.7,
+              "extra_dist_sec": 0.042,
+              "traffic_delay_sec": 0.002,
+              "trip_loss_sec": 0.044,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 1.3,
+              "mc_top3_pct": 5.0,
+              "tactic": "7檔內側無快馬順切領放"
+            }
           }
         },
         {
@@ -2616,6 +3789,22 @@
             "margin_lengths": 1.8,
             "tactic_note": "4檔順放守好位"
           },
+          "trip_physics": {
+            "avg_last400": 23.82,
+            "avg_speed_kmh": 60.5,
+            "norm_avg_last400": 24.28,
+            "boxed_in_pct": 4.0,
+            "wide_trip_pct": 10.0,
+            "clean_trip_pct": 86.0,
+            "extra_dist_m": 2.0,
+            "extra_dist_sec": 0.117,
+            "traffic_delay_sec": 0.016,
+            "trip_loss_sec": 0.133,
+            "mc_win_pct": 22.3,
+            "mc_top2_pct": 52.7,
+            "mc_top3_pct": 70.3,
+            "tactic": "4檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Blue Point｜母:Bahamas｜外祖父:Teofilo",
@@ -2633,7 +3822,23 @@
             "trials": [
               "2026-09-01 沙田 全天候 第5組 (潘明輝) 1200M 天天更好 23.6 22.8 24.8 (1.11.27) 配備:CP",
               "2026-06-18 從化 全天候 第4組 (祖利曼) 1200M 幸運威龍 25.4 22.9 22.7 (1.11.00) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.82,
+              "avg_speed_kmh": 60.5,
+              "norm_avg_last400": 24.28,
+              "boxed_in_pct": 4.0,
+              "wide_trip_pct": 10.0,
+              "clean_trip_pct": 86.0,
+              "extra_dist_m": 2.0,
+              "extra_dist_sec": 0.117,
+              "traffic_delay_sec": 0.016,
+              "trip_loss_sec": 0.133,
+              "mc_win_pct": 22.3,
+              "mc_top2_pct": 52.7,
+              "mc_top3_pct": 70.3,
+              "tactic": "4檔二疊望空直路發力"
+            }
           }
         },
         {
@@ -2676,6 +3881,22 @@
             "margin_lengths": 9.5,
             "tactic_note": "10檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 24.04,
+            "avg_speed_kmh": 59.9,
+            "norm_avg_last400": 24.76,
+            "boxed_in_pct": 3.3,
+            "wide_trip_pct": 20.3,
+            "clean_trip_pct": 76.4,
+            "extra_dist_m": 2.5,
+            "extra_dist_sec": 0.149,
+            "traffic_delay_sec": 0.013,
+            "trip_loss_sec": 0.162,
+            "mc_win_pct": 0.7,
+            "mc_top2_pct": 4.3,
+            "mc_top3_pct": 9.3,
+            "tactic": "10檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Snitzel｜母:Presque Isle｜外祖父:Zenno Rob Roy",
@@ -2693,7 +3914,23 @@
             "trials": [
               "2026-11-24 沙田 全天候 第2組 (希威森) 1200M 年少首領 24.6 22.8 24.1 (1.11.50) 配備:B",
               "2026-09-18 從化 草地 第5組 (奧爾民) 1200M 超輕鬆 24.8 23.0 22.9 (1.10.75) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.04,
+              "avg_speed_kmh": 59.9,
+              "norm_avg_last400": 24.76,
+              "boxed_in_pct": 3.3,
+              "wide_trip_pct": 20.3,
+              "clean_trip_pct": 76.4,
+              "extra_dist_m": 2.5,
+              "extra_dist_sec": 0.149,
+              "traffic_delay_sec": 0.013,
+              "trip_loss_sec": 0.162,
+              "mc_win_pct": 0.7,
+              "mc_top2_pct": 4.3,
+              "mc_top3_pct": 9.3,
+              "tactic": "10檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -2736,6 +3973,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.34,
+            "avg_speed_kmh": 61.7,
+            "norm_avg_last400": 23.7,
+            "boxed_in_pct": 34.7,
+            "wide_trip_pct": 8.3,
+            "clean_trip_pct": 57.0,
+            "extra_dist_m": 2.2,
+            "extra_dist_sec": 0.129,
+            "traffic_delay_sec": 0.143,
+            "trip_loss_sec": 0.272,
+            "mc_win_pct": 61.0,
+            "mc_top2_pct": 79.7,
+            "mc_top3_pct": 90.7,
+            "tactic": "6檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 4",
             "pedigree": "父:Super Seth｜母:Collay｜外祖父:Makfi",
@@ -2753,7 +4006,23 @@
             "trials": [
               "2026-11-06 從化 草地 第4組 (慕達薩) 1600M 皇者威楓 25.3 24.5 25.0 23.2 (1.38.02) 配備:B",
               "2026-08-31 從化 草地 第7組 (查本楠) 1200M 東來欣賞 24.9 22.4 23.1 (1.10.44) 配備:V"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.34,
+              "avg_speed_kmh": 61.7,
+              "norm_avg_last400": 23.7,
+              "boxed_in_pct": 34.7,
+              "wide_trip_pct": 8.3,
+              "clean_trip_pct": 57.0,
+              "extra_dist_m": 2.2,
+              "extra_dist_sec": 0.129,
+              "traffic_delay_sec": 0.143,
+              "trip_loss_sec": 0.272,
+              "mc_win_pct": 61.0,
+              "mc_top2_pct": 79.7,
+              "mc_top3_pct": 90.7,
+              "tactic": "6檔遮擋順移出外疊望空"
+            }
           }
         }
       ]
@@ -2949,6 +4218,43 @@
         "10-12": 49.0,
         "11-12": 9.1
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "偏慢60%/正常30%/偏快10%",
+        "tactical_feedback": "已套用AI戰術修正(步速SLOW)",
+        "dangerous_fav": "9號天寶威威(W:2.9｜塞車62%/外疊0%)",
+        "top_traffic_risks": [
+          "9號天寶威威(塞62%/外0%/蝕0.24s)",
+          "6號醒先生(塞30%/外26%/蝕0.20s)",
+          "5號正本無敵(塞27%/外0%/蝕0.14s)"
+        ],
+        "best_clean_trips": [
+          "5號正本無敵(均末22.98s/望空73%)",
+          "8號鸚姿威鵡(均末23.1s/望空72%)",
+          "11號朗日雪峰(均末23.54s/望空80%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "5-9",
+            "q_odds": 37.0,
+            "mc_q_pct": 16.7,
+            "ev": 4.82
+          },
+          {
+            "pair": "9-12",
+            "q_odds": 13.0,
+            "mc_q_pct": 24.7,
+            "ev": 2.42
+          },
+          {
+            "pair": "11-12",
+            "q_odds": 31.0,
+            "mc_q_pct": 4.7,
+            "ev": 1.4
+          }
+        ],
+        "pace_regime": "SLOW"
+      },
       "runners": [
         {
           "no": 1,
@@ -2990,6 +4296,22 @@
             "margin_lengths": 8.5,
             "tactic_note": "4檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.61,
+            "avg_speed_kmh": 61.0,
+            "norm_avg_last400": 23.75,
+            "boxed_in_pct": 5.7,
+            "wide_trip_pct": 23.7,
+            "clean_trip_pct": 70.6,
+            "extra_dist_m": 1.4,
+            "extra_dist_sec": 0.085,
+            "traffic_delay_sec": 0.019,
+            "trip_loss_sec": 0.104,
+            "mc_win_pct": 0.7,
+            "mc_top2_pct": 1.0,
+            "mc_top3_pct": 2.3,
+            "tactic": "4檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Too Darn Hot｜母:Orphea｜外祖父:Fastnet Rock",
@@ -3007,7 +4329,23 @@
             "trials": [
               "2026-09-07 從化 草地 第3組 (田泰安) 1000M 首飾悟空 13.4 21.0 22.8 (0.57.25) 配備:",
               "2026-08-26 沙田 全天候 第2組 (田泰安) 1200M 錶之無限 24.5 22.8 23.7 (1.11.08) 配備:P"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.61,
+              "avg_speed_kmh": 61.0,
+              "norm_avg_last400": 23.75,
+              "boxed_in_pct": 5.7,
+              "wide_trip_pct": 23.7,
+              "clean_trip_pct": 70.6,
+              "extra_dist_m": 1.4,
+              "extra_dist_sec": 0.085,
+              "traffic_delay_sec": 0.019,
+              "trip_loss_sec": 0.104,
+              "mc_win_pct": 0.7,
+              "mc_top2_pct": 1.0,
+              "mc_top3_pct": 2.3,
+              "tactic": "4檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -3050,6 +4388,22 @@
             "margin_lengths": 15.5,
             "tactic_note": "10檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 24.92,
+            "avg_speed_kmh": 57.8,
+            "norm_avg_last400": 24.6,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 1.3,
+            "clean_trip_pct": 98.7,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.077,
+            "traffic_delay_sec": 0.007,
+            "trip_loss_sec": 0.084,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "10檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 4",
             "pedigree": "父:Proisir｜母:Brookbars｜外祖父:Bullbars",
@@ -3066,7 +4420,23 @@
             "trials": [
               "2026-12-04 從化 草地 第8組 (周俊樂) 1200M 好友心得 25.7 22.7 22.6 (1.11.08) 配備:",
               "2026-10-29 從化 全天候 第3組 (楊東俊) 1200M 良言一句 25.5 23.1 23.1 (1.11.77) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.92,
+              "avg_speed_kmh": 57.8,
+              "norm_avg_last400": 24.6,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 1.3,
+              "clean_trip_pct": 98.7,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.077,
+              "traffic_delay_sec": 0.007,
+              "trip_loss_sec": 0.084,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "10檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -3109,6 +4479,22 @@
             "margin_lengths": 15.7,
             "tactic_note": "5檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.36,
+            "avg_speed_kmh": 59.1,
+            "norm_avg_last400": 24.71,
+            "boxed_in_pct": 1.7,
+            "wide_trip_pct": 6.7,
+            "clean_trip_pct": 91.6,
+            "extra_dist_m": 1.2,
+            "extra_dist_sec": 0.07,
+            "traffic_delay_sec": 0.008,
+            "trip_loss_sec": 0.078,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "5檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Anders｜母:Loading Zone｜外祖父:Street Sense",
@@ -3126,7 +4512,23 @@
             "trials": [
               "2026-10-23 從化 草地 第5組 (潘明輝) 1600M 安帝 25.5 23.0 24.0 24.4 (1.36.96) 配備:",
               "2026-10-05 從化 草地 第2組 (查本楠) 1000M 騰昇瀧駒 13.6 21.3 22.2 (0.57.14) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.36,
+              "avg_speed_kmh": 59.1,
+              "norm_avg_last400": 24.71,
+              "boxed_in_pct": 1.7,
+              "wide_trip_pct": 6.7,
+              "clean_trip_pct": 91.6,
+              "extra_dist_m": 1.2,
+              "extra_dist_sec": 0.07,
+              "traffic_delay_sec": 0.008,
+              "trip_loss_sec": 0.078,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "5檔二疊望空直路發力"
+            }
           }
         },
         {
@@ -3169,6 +4571,22 @@
             "margin_lengths": 9.3,
             "tactic_note": "3檔內欄省位易移出望空"
           },
+          "trip_physics": {
+            "avg_last400": 23.69,
+            "avg_speed_kmh": 60.8,
+            "norm_avg_last400": 23.8,
+            "boxed_in_pct": 1.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 98.3,
+            "extra_dist_m": 0.2,
+            "extra_dist_sec": 0.014,
+            "traffic_delay_sec": 0.005,
+            "trip_loss_sec": 0.019,
+            "mc_win_pct": 0.3,
+            "mc_top2_pct": 1.7,
+            "mc_top3_pct": 3.0,
+            "tactic": "3檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 7",
             "pedigree": "父:Frankel｜母:Spring In The Air｜外祖父:Spring At Last",
@@ -3186,7 +4604,23 @@
             "trials": [
               "2026-09-11 沙田 全天候 第4組 (楊明綸) 1200M 紅愛舍 24.2 22.4 23.7 (1.10.33) 配備:",
               "2026-06-30 沙田 全天候 第1組 (霍宏聲) 1200M 哥倫布 24.6 22.8 23.6 (1.11.05) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.69,
+              "avg_speed_kmh": 60.8,
+              "norm_avg_last400": 23.8,
+              "boxed_in_pct": 1.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 98.3,
+              "extra_dist_m": 0.2,
+              "extra_dist_sec": 0.014,
+              "traffic_delay_sec": 0.005,
+              "trip_loss_sec": 0.019,
+              "mc_win_pct": 0.3,
+              "mc_top2_pct": 1.7,
+              "mc_top3_pct": 3.0,
+              "tactic": "3檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -3229,6 +4663,22 @@
             "margin_lengths": 8.9,
             "tactic_note": "2檔內欄省位易移出望空"
           },
+          "trip_physics": {
+            "avg_last400": 22.98,
+            "avg_speed_kmh": 62.7,
+            "norm_avg_last400": 22.87,
+            "boxed_in_pct": 27.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 72.7,
+            "extra_dist_m": 0.9,
+            "extra_dist_sec": 0.056,
+            "traffic_delay_sec": 0.087,
+            "trip_loss_sec": 0.143,
+            "mc_win_pct": 15.0,
+            "mc_top2_pct": 36.0,
+            "mc_top3_pct": 63.0,
+            "tactic": "2檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:I Am Invincible｜母:Elate｜外祖父:Savabeel",
@@ -3241,7 +4691,23 @@
             "trials": [
               "2026-12-01 沙田 全天候 第4組 (奧爾民) 1050M 瑞豐泰 16.7 22.7 22.5 (1.01.99) 配備:H/SR",
               "2026-09-28 從化 草地 第9組 (黃智弘) 1200M 領駿先鋒 24.6 22.5 23.8 (1.10.99) 配備:PC"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.98,
+              "avg_speed_kmh": 62.7,
+              "norm_avg_last400": 22.87,
+              "boxed_in_pct": 27.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 72.7,
+              "extra_dist_m": 0.9,
+              "extra_dist_sec": 0.056,
+              "traffic_delay_sec": 0.087,
+              "trip_loss_sec": 0.143,
+              "mc_win_pct": 15.0,
+              "mc_top2_pct": 36.0,
+              "mc_top3_pct": 63.0,
+              "tactic": "2檔二疊望空直路發力"
+            }
           }
         },
         {
@@ -3284,6 +4750,22 @@
             "margin_lengths": 6.5,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.07,
+            "avg_speed_kmh": 62.4,
+            "norm_avg_last400": 23.08,
+            "boxed_in_pct": 30.3,
+            "wide_trip_pct": 26.0,
+            "clean_trip_pct": 43.7,
+            "extra_dist_m": 1.5,
+            "extra_dist_sec": 0.092,
+            "traffic_delay_sec": 0.11,
+            "trip_loss_sec": 0.202,
+            "mc_win_pct": 1.0,
+            "mc_top2_pct": 8.0,
+            "mc_top3_pct": 19.0,
+            "tactic": "8檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Showtime｜母:Two Carats｜外祖父:Verrazano",
@@ -3300,7 +4782,23 @@
             "trials": [
               "2026-11-05 沙田 全天候 第4組 (周俊樂) 1200M 海象先生 23.6 22.6 23.6 (1.09.80) 配備:",
               "2026-10-05 從化 草地 第9組 (周俊樂) 1200M 健康波 25.2 24.1 23.3 (1.12.62) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.07,
+              "avg_speed_kmh": 62.4,
+              "norm_avg_last400": 23.08,
+              "boxed_in_pct": 30.3,
+              "wide_trip_pct": 26.0,
+              "clean_trip_pct": 43.7,
+              "extra_dist_m": 1.5,
+              "extra_dist_sec": 0.092,
+              "traffic_delay_sec": 0.11,
+              "trip_loss_sec": 0.202,
+              "mc_win_pct": 1.0,
+              "mc_top2_pct": 8.0,
+              "mc_top3_pct": 19.0,
+              "tactic": "8檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -3343,6 +4841,22 @@
             "margin_lengths": 13.6,
             "tactic_note": "12檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.91,
+            "avg_speed_kmh": 60.2,
+            "norm_avg_last400": 24.18,
+            "boxed_in_pct": 6.3,
+            "wide_trip_pct": 11.0,
+            "clean_trip_pct": 82.7,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.077,
+            "traffic_delay_sec": 0.027,
+            "trip_loss_sec": 0.104,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "12檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Admire Mars｜母:Zurla｜外祖父:Not A Single Doubt",
@@ -3359,7 +4873,23 @@
             "trials": [
               "2026-09-28 從化 草地 第9組 (希威森) 1200M 領駿先鋒 24.6 22.5 23.8 (1.10.99) 配備:",
               "2026-09-18 從化 草地 第8組 (霍宏聲) 1200M 閃電奇駿 24.2 23.0 23.6 (1.10.89) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.91,
+              "avg_speed_kmh": 60.2,
+              "norm_avg_last400": 24.18,
+              "boxed_in_pct": 6.3,
+              "wide_trip_pct": 11.0,
+              "clean_trip_pct": 82.7,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.077,
+              "traffic_delay_sec": 0.027,
+              "trip_loss_sec": 0.104,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "12檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -3402,6 +4932,22 @@
             "margin_lengths": 8.7,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.1,
+            "avg_speed_kmh": 62.3,
+            "norm_avg_last400": 23.27,
+            "boxed_in_pct": 21.3,
+            "wide_trip_pct": 6.3,
+            "clean_trip_pct": 72.4,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.081,
+            "traffic_delay_sec": 0.123,
+            "trip_loss_sec": 0.204,
+            "mc_win_pct": 4.7,
+            "mc_top2_pct": 17.3,
+            "mc_top3_pct": 28.7,
+            "tactic": "6檔防前車轉弱受困遲望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Hellbent｜母:Thank Heavens｜外祖父:Sebring",
@@ -3419,7 +4965,23 @@
             "trials": [
               "2026-10-02 沙田 全天候 第4組 (巫顯東) 1200M 鸚姿威鵡 24.5 22.9 23.6 (1.11.01) 配備:H/P/XB",
               "2026-09-01 沙田 全天候 第5組 (奧爾民) 1200M 天天更好 23.6 22.8 24.8 (1.11.27) 配備:H/P/XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.1,
+              "avg_speed_kmh": 62.3,
+              "norm_avg_last400": 23.27,
+              "boxed_in_pct": 21.3,
+              "wide_trip_pct": 6.3,
+              "clean_trip_pct": 72.4,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.081,
+              "traffic_delay_sec": 0.123,
+              "trip_loss_sec": 0.204,
+              "mc_win_pct": 4.7,
+              "mc_top2_pct": 17.3,
+              "mc_top3_pct": 28.7,
+              "tactic": "6檔防前車轉弱受困遲望空"
+            }
           }
         },
         {
@@ -3462,6 +5024,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "1檔內欄省位易移出望空"
           },
+          "trip_physics": {
+            "avg_last400": 23.27,
+            "avg_speed_kmh": 61.9,
+            "norm_avg_last400": 23.52,
+            "boxed_in_pct": 61.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 38.3,
+            "extra_dist_m": 0.5,
+            "extra_dist_sec": 0.03,
+            "traffic_delay_sec": 0.208,
+            "trip_loss_sec": 0.238,
+            "mc_win_pct": 39.0,
+            "mc_top2_pct": 65.0,
+            "mc_top3_pct": 79.0,
+            "tactic": "1檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 4",
             "pedigree": "父:Super Easy｜母:Scrutiny｜外祖父:Exceed And Excel",
@@ -3479,7 +5057,23 @@
             "trials": [
               "2026-11-23 從化 草地 第5組 (祖利曼) 800M 天寶威威 24.1 22.0 (0.46.18) 配備:XB",
               "2026-11-06 從化 草地 第2組 (祖利曼) 1000M 錶之星晨 13.6 21.1 22.5 (0.57.24) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.27,
+              "avg_speed_kmh": 61.9,
+              "norm_avg_last400": 23.52,
+              "boxed_in_pct": 61.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 38.3,
+              "extra_dist_m": 0.5,
+              "extra_dist_sec": 0.03,
+              "traffic_delay_sec": 0.208,
+              "trip_loss_sec": 0.238,
+              "mc_win_pct": 39.0,
+              "mc_top2_pct": 65.0,
+              "mc_top3_pct": 79.0,
+              "tactic": "1檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -3522,6 +5116,22 @@
             "margin_lengths": 11.8,
             "tactic_note": "11檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 24.14,
+            "avg_speed_kmh": 59.7,
+            "norm_avg_last400": 24.06,
+            "boxed_in_pct": 5.0,
+            "wide_trip_pct": 27.0,
+            "clean_trip_pct": 68.0,
+            "extra_dist_m": 1.5,
+            "extra_dist_sec": 0.09,
+            "traffic_delay_sec": 0.017,
+            "trip_loss_sec": 0.107,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "11檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 6",
             "pedigree": "父:Gregorian｜母:Glen Molly｜外祖父:Danetime",
@@ -3539,7 +5149,23 @@
             "trials": [
               "2026-10-22 沙田 全天候 第4組 (周俊樂) 1200M 膨才 24.3 22.8 24.2 (1.11.31) 配備:",
               "2026-10-09 跑馬地 草地 第5組 (周俊樂) 1200M 龍文正道 25.1 23.8 23.3 (1.12.25) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.14,
+              "avg_speed_kmh": 59.7,
+              "norm_avg_last400": 24.06,
+              "boxed_in_pct": 5.0,
+              "wide_trip_pct": 27.0,
+              "clean_trip_pct": 68.0,
+              "extra_dist_m": 1.5,
+              "extra_dist_sec": 0.09,
+              "traffic_delay_sec": 0.017,
+              "trip_loss_sec": 0.107,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "11檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -3582,6 +5208,22 @@
             "margin_lengths": 9.1,
             "tactic_note": "7檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.54,
+            "avg_speed_kmh": 61.2,
+            "norm_avg_last400": 23.65,
+            "boxed_in_pct": 12.7,
+            "wide_trip_pct": 7.7,
+            "clean_trip_pct": 79.6,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.081,
+            "traffic_delay_sec": 0.04,
+            "trip_loss_sec": 0.121,
+            "mc_win_pct": 13.7,
+            "mc_top2_pct": 26.0,
+            "mc_top3_pct": 41.3,
+            "tactic": "7檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "法國 / 6",
             "pedigree": "父:Toronado｜母:Vadirima｜外祖父:Selkirk",
@@ -3599,7 +5241,23 @@
             "trials": [
               "2026-08-30 沙田 草地 第6組 (黃智弘) 1000M 盈俊天下 13.8 21.6 22.5 (0.57.91) 配備:",
               "2026-05-29 從化 草地 第1組 (黃智弘) 1000M 弦力寶 13.8 21.3 22.3 (0.57.46) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.54,
+              "avg_speed_kmh": 61.2,
+              "norm_avg_last400": 23.65,
+              "boxed_in_pct": 12.7,
+              "wide_trip_pct": 7.7,
+              "clean_trip_pct": 79.6,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.081,
+              "traffic_delay_sec": 0.04,
+              "trip_loss_sec": 0.121,
+              "mc_win_pct": 13.7,
+              "mc_top2_pct": 26.0,
+              "mc_top3_pct": 41.3,
+              "tactic": "7檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -3642,6 +5300,22 @@
             "margin_lengths": 1.2,
             "tactic_note": "9檔內側無快馬順切領放"
           },
+          "trip_physics": {
+            "avg_last400": 23.76,
+            "avg_speed_kmh": 60.6,
+            "norm_avg_last400": 23.88,
+            "boxed_in_pct": 0.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 99.7,
+            "extra_dist_m": 0.1,
+            "extra_dist_sec": 0.006,
+            "traffic_delay_sec": 0.001,
+            "trip_loss_sec": 0.007,
+            "mc_win_pct": 25.7,
+            "mc_top2_pct": 45.0,
+            "mc_top3_pct": 63.7,
+            "tactic": "9檔內側無快馬順切領放"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 4",
             "pedigree": "父:Zoustar｜母:Gladiatrix｜外祖父:Compton Place",
@@ -3659,7 +5333,23 @@
             "trials": [
               "2026-09-18 從化 草地 第7組 (何澤堯) 1200M 昭易搵 25.1 23.0 22.9 (1.11.04) 配備:B/XB",
               "2026-08-25 從化 草地 第3組 (查本楠) 1200M 潮州精神 25.7 22.9 23.5 (1.12.14) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.76,
+              "avg_speed_kmh": 60.6,
+              "norm_avg_last400": 23.88,
+              "boxed_in_pct": 0.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 99.7,
+              "extra_dist_m": 0.1,
+              "extra_dist_sec": 0.006,
+              "traffic_delay_sec": 0.001,
+              "trip_loss_sec": 0.007,
+              "mc_win_pct": 25.7,
+              "mc_top2_pct": 45.0,
+              "mc_top3_pct": 63.7,
+              "tactic": "9檔內側無快馬順切領放"
+            }
           }
         }
       ]
@@ -3855,6 +5545,49 @@
         "10-12": 36.0,
         "11-12": 34.0
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "正常55%/偏快25%/偏慢20%",
+        "tactical_feedback": "已套用AI戰術修正(步速NORMAL)",
+        "dangerous_fav": "",
+        "top_traffic_risks": [
+          "12號文采風流(塞52%/外0%/蝕0.23s)",
+          "1號部族高手(塞6%/外66%/蝕0.22s)",
+          "8號奮鬥輝煌(塞39%/外9%/蝕0.21s)"
+        ],
+        "best_clean_trips": [
+          "7號銳逸(均末23.63s/望空86%)",
+          "5號有情有義(均末24.05s/望空78%)",
+          "11號得意佳作(均末24.19s/望空100%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "8-11",
+            "q_odds": 43.0,
+            "mc_q_pct": 8.3,
+            "ev": 2.68
+          },
+          {
+            "pair": "6-10",
+            "q_odds": 42.0,
+            "mc_q_pct": 8.7,
+            "ev": 2.61
+          },
+          {
+            "pair": "6-8",
+            "q_odds": 32.0,
+            "mc_q_pct": 7.7,
+            "ev": 2.09
+          },
+          {
+            "pair": "9-10",
+            "q_odds": 63.0,
+            "mc_q_pct": 4.7,
+            "ev": 2.07
+          }
+        ],
+        "pace_regime": "NORMAL"
+      },
       "runners": [
         {
           "no": 1,
@@ -3896,6 +5629,22 @@
             "margin_lengths": 1.9,
             "tactic_note": "9檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.55,
+            "avg_speed_kmh": 61.1,
+            "norm_avg_last400": 23.8,
+            "boxed_in_pct": 5.7,
+            "wide_trip_pct": 65.7,
+            "clean_trip_pct": 28.6,
+            "extra_dist_m": 3.3,
+            "extra_dist_sec": 0.198,
+            "traffic_delay_sec": 0.026,
+            "trip_loss_sec": 0.224,
+            "mc_win_pct": 6.3,
+            "mc_top2_pct": 18.0,
+            "mc_top3_pct": 27.0,
+            "tactic": "9檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Tivaci｜母:Without Flaw｜外祖父:Sacred Falls",
@@ -3913,7 +5662,23 @@
             "trials": [
               "2026-12-07 從化 草地 第6組 (梁家俊) 1200M 好節拍 25.2 22.4 22.7 (1.10.37) 配備:B",
               "2026-09-19 跑馬地 草地 第2組 (周俊樂) 1700M 嘉應勇將 34.4 24.7 25.4 23.7 (1.48.29) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.55,
+              "avg_speed_kmh": 61.1,
+              "norm_avg_last400": 23.8,
+              "boxed_in_pct": 5.7,
+              "wide_trip_pct": 65.7,
+              "clean_trip_pct": 28.6,
+              "extra_dist_m": 3.3,
+              "extra_dist_sec": 0.198,
+              "traffic_delay_sec": 0.026,
+              "trip_loss_sec": 0.224,
+              "mc_win_pct": 6.3,
+              "mc_top2_pct": 18.0,
+              "mc_top3_pct": 27.0,
+              "tactic": "9檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -3956,6 +5721,22 @@
             "margin_lengths": 6.3,
             "tactic_note": "1檔順暢切入貼欄前列"
           },
+          "trip_physics": {
+            "avg_last400": 24.66,
+            "avg_speed_kmh": 58.4,
+            "norm_avg_last400": 24.85,
+            "boxed_in_pct": 1.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 98.7,
+            "extra_dist_m": 0.4,
+            "extra_dist_sec": 0.025,
+            "traffic_delay_sec": 0.023,
+            "trip_loss_sec": 0.048,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "1檔內欄省位待機移出"
+          },
           "gemini_brief": {
             "age_origin": "愛爾蘭 / 5",
             "pedigree": "父:Dubawi｜母:Marvellous｜外祖父:Galileo",
@@ -3973,7 +5754,23 @@
             "trials": [
               "2026-10-22 沙田 全天候 第1組 (梁家俊) 1200M 三軍勇將 24.0 22.5 24.1 (1.10.64) 配備:B",
               "2026-08-25 沙田 全天候 第3組 (奧爾民) 1200M 良駒好友 24.2 22.5 23.9 (1.10.66) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.66,
+              "avg_speed_kmh": 58.4,
+              "norm_avg_last400": 24.85,
+              "boxed_in_pct": 1.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 98.7,
+              "extra_dist_m": 0.4,
+              "extra_dist_sec": 0.025,
+              "traffic_delay_sec": 0.023,
+              "trip_loss_sec": 0.048,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "1檔內欄省位待機移出"
+            }
           }
         },
         {
@@ -4016,6 +5813,22 @@
             "margin_lengths": 6.5,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.72,
+            "avg_speed_kmh": 58.2,
+            "norm_avg_last400": 24.87,
+            "boxed_in_pct": 1.0,
+            "wide_trip_pct": 9.7,
+            "clean_trip_pct": 89.3,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.106,
+            "traffic_delay_sec": 0.005,
+            "trip_loss_sec": 0.111,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 1.0,
+            "tactic": "8檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Redwood｜母:Ceebeel｜外祖父:Savabeel",
@@ -4033,7 +5846,23 @@
             "trials": [
               "2026-08-28 沙田 全天候 第4組 (鍾易禮) 1200M 昇龍戰駒 24.0 23.1 25.0 (1.12.18) 配備:CP",
               "2026-07-03 沙田 全天候 第2組 (鍾易禮) 1200M 高士威勁 24.3 22.4 22.8 (1.09.57) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.72,
+              "avg_speed_kmh": 58.2,
+              "norm_avg_last400": 24.87,
+              "boxed_in_pct": 1.0,
+              "wide_trip_pct": 9.7,
+              "clean_trip_pct": 89.3,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.106,
+              "traffic_delay_sec": 0.005,
+              "trip_loss_sec": 0.111,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 1.0,
+              "tactic": "8檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -4076,6 +5905,22 @@
             "margin_lengths": 6.9,
             "tactic_note": "10檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 24.29,
+            "avg_speed_kmh": 59.3,
+            "norm_avg_last400": 25.01,
+            "boxed_in_pct": 4.7,
+            "wide_trip_pct": 7.0,
+            "clean_trip_pct": 88.3,
+            "extra_dist_m": 1.6,
+            "extra_dist_sec": 0.099,
+            "traffic_delay_sec": 0.025,
+            "trip_loss_sec": 0.124,
+            "mc_win_pct": 0.3,
+            "mc_top2_pct": 0.3,
+            "mc_top3_pct": 0.7,
+            "tactic": "10檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Lonhro｜母:Imoto｜外祖父:Bianconi",
@@ -4093,7 +5938,23 @@
             "trials": [
               "2026-12-08 沙田 全天候 第3組 (鍾易禮) 1200M 大文豪 24.8 22.8 23.5 (1.11.17) 配備:CP",
               "2026-10-29 從化 全天候 第5組 (哥拉利) 1200M 駿驃第一 25.4 22.8 23.9 (1.12.17) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.29,
+              "avg_speed_kmh": 59.3,
+              "norm_avg_last400": 25.01,
+              "boxed_in_pct": 4.7,
+              "wide_trip_pct": 7.0,
+              "clean_trip_pct": 88.3,
+              "extra_dist_m": 1.6,
+              "extra_dist_sec": 0.099,
+              "traffic_delay_sec": 0.025,
+              "trip_loss_sec": 0.124,
+              "mc_win_pct": 0.3,
+              "mc_top2_pct": 0.3,
+              "mc_top3_pct": 0.7,
+              "tactic": "10檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -4136,6 +5997,22 @@
             "margin_lengths": 3.2,
             "tactic_note": "5檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.05,
+            "avg_speed_kmh": 59.9,
+            "norm_avg_last400": 24.31,
+            "boxed_in_pct": 15.7,
+            "wide_trip_pct": 6.7,
+            "clean_trip_pct": 77.6,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.106,
+            "traffic_delay_sec": 0.064,
+            "trip_loss_sec": 0.17,
+            "mc_win_pct": 4.3,
+            "mc_top2_pct": 10.3,
+            "mc_top3_pct": 16.0,
+            "tactic": "5檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Hellbent｜母:Chickasaw｜外祖父:Flying Spur",
@@ -4153,7 +6030,23 @@
             "trials": [
               "2026-11-24 沙田 全天候 第2組 (黃智弘) 1200M 年少首領 24.6 22.8 24.1 (1.11.50) 配備:V",
               "2026-08-31 從化 草地 第8組 (黃智弘) 1200M 佰勝金龍 25.6 22.7 23.8 (1.12.12) 配備:V"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.05,
+              "avg_speed_kmh": 59.9,
+              "norm_avg_last400": 24.31,
+              "boxed_in_pct": 15.7,
+              "wide_trip_pct": 6.7,
+              "clean_trip_pct": 77.6,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.106,
+              "traffic_delay_sec": 0.064,
+              "trip_loss_sec": 0.17,
+              "mc_win_pct": 4.3,
+              "mc_top2_pct": 10.3,
+              "mc_top3_pct": 16.0,
+              "tactic": "5檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -4196,6 +6089,22 @@
             "margin_lengths": 1.4,
             "tactic_note": "4檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.21,
+            "avg_speed_kmh": 59.5,
+            "norm_avg_last400": 24.3,
+            "boxed_in_pct": 13.7,
+            "wide_trip_pct": 7.0,
+            "clean_trip_pct": 79.3,
+            "extra_dist_m": 2.0,
+            "extra_dist_sec": 0.121,
+            "traffic_delay_sec": 0.051,
+            "trip_loss_sec": 0.172,
+            "mc_win_pct": 22.0,
+            "mc_top2_pct": 38.7,
+            "mc_top3_pct": 51.7,
+            "tactic": "4檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Microphone｜母:Astardia｜外祖父:Starcraft",
@@ -4213,7 +6122,23 @@
             "trials": [
               "2026-10-20 沙田 全天候 第1組 (何澤堯) 1200M 禾道豐 25.2 23.2 22.8 (1.11.23) 配備:",
               "2026-10-09 跑馬地 草地 第2組 (何澤堯) 1700M 量子猴王 34.9 24.6 25.3 23.2 (1.48.03) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.21,
+              "avg_speed_kmh": 59.5,
+              "norm_avg_last400": 24.3,
+              "boxed_in_pct": 13.7,
+              "wide_trip_pct": 7.0,
+              "clean_trip_pct": 79.3,
+              "extra_dist_m": 2.0,
+              "extra_dist_sec": 0.121,
+              "traffic_delay_sec": 0.051,
+              "trip_loss_sec": 0.172,
+              "mc_win_pct": 22.0,
+              "mc_top2_pct": 38.7,
+              "mc_top3_pct": 51.7,
+              "tactic": "4檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -4256,6 +6181,22 @@
             "margin_lengths": 6.7,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.63,
+            "avg_speed_kmh": 60.9,
+            "norm_avg_last400": 24.4,
+            "boxed_in_pct": 9.0,
+            "wide_trip_pct": 5.3,
+            "clean_trip_pct": 85.7,
+            "extra_dist_m": 1.6,
+            "extra_dist_sec": 0.095,
+            "traffic_delay_sec": 0.033,
+            "trip_loss_sec": 0.128,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.3,
+            "mc_top3_pct": 1.3,
+            "tactic": "6檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Kermadec｜母:Drei Marg｜外祖父:Canford Cliffs",
@@ -4272,7 +6213,23 @@
             "trials": [
               "2026-12-04 從化 草地 第6組 (班德禮) 1600M 銳逸 26.3 23.7 23.8 24.1 (1.37.99) 配備:",
               "2026-11-27 從化 草地 第6組 (艾道拿) 1600M 一定超 24.4 23.9 24.6 24.4 (1.37.37) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.63,
+              "avg_speed_kmh": 60.9,
+              "norm_avg_last400": 24.4,
+              "boxed_in_pct": 9.0,
+              "wide_trip_pct": 5.3,
+              "clean_trip_pct": 85.7,
+              "extra_dist_m": 1.6,
+              "extra_dist_sec": 0.095,
+              "traffic_delay_sec": 0.033,
+              "trip_loss_sec": 0.128,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.3,
+              "mc_top3_pct": 1.3,
+              "tactic": "6檔遮擋順移出外疊望空"
+            }
           }
         },
         {
@@ -4315,6 +6272,22 @@
             "margin_lengths": 0.7,
             "tactic_note": "11檔跟隨內側快馬切入二疊遮擋"
           },
+          "trip_physics": {
+            "avg_last400": 23.75,
+            "avg_speed_kmh": 60.6,
+            "norm_avg_last400": 23.95,
+            "boxed_in_pct": 39.0,
+            "wide_trip_pct": 9.0,
+            "clean_trip_pct": 52.0,
+            "extra_dist_m": 1.4,
+            "extra_dist_sec": 0.085,
+            "traffic_delay_sec": 0.122,
+            "trip_loss_sec": 0.207,
+            "mc_win_pct": 15.7,
+            "mc_top2_pct": 32.0,
+            "mc_top3_pct": 54.3,
+            "tactic": "11檔順暢切入前列省位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 6",
             "pedigree": "父:Kermadec｜母:Galleries｜外祖父:Royal Academy",
@@ -4332,7 +6305,23 @@
             "trials": [
               "2026-12-10 從化 全天候 第4組 (慕達薩) 1200M 跑得好快 25.4 22.6 23.5 (1.11.51) 配備:",
               "2026-10-23 從化 草地 第9組 (田泰安) 1200M 贏完又贏 24.4 22.3 23.8 (1.10.59) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.75,
+              "avg_speed_kmh": 60.6,
+              "norm_avg_last400": 23.95,
+              "boxed_in_pct": 39.0,
+              "wide_trip_pct": 9.0,
+              "clean_trip_pct": 52.0,
+              "extra_dist_m": 1.4,
+              "extra_dist_sec": 0.085,
+              "traffic_delay_sec": 0.122,
+              "trip_loss_sec": 0.207,
+              "mc_win_pct": 15.7,
+              "mc_top2_pct": 32.0,
+              "mc_top3_pct": 54.3,
+              "tactic": "11檔順暢切入前列省位"
+            }
           }
         },
         {
@@ -4375,6 +6364,22 @@
             "margin_lengths": 3.4,
             "tactic_note": "7檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.64,
+            "avg_speed_kmh": 60.9,
+            "norm_avg_last400": 23.89,
+            "boxed_in_pct": 33.0,
+            "wide_trip_pct": 12.0,
+            "clean_trip_pct": 55.0,
+            "extra_dist_m": 1.9,
+            "extra_dist_sec": 0.112,
+            "traffic_delay_sec": 0.143,
+            "trip_loss_sec": 0.255,
+            "mc_win_pct": 10.0,
+            "mc_top2_pct": 18.3,
+            "mc_top3_pct": 29.0,
+            "tactic": "7檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Wrote｜母:My Rose Maree｜外祖父:Rock Of Gibraltar",
@@ -4392,7 +6397,23 @@
             "trials": [
               "2026-10-12 從化 草地 第9組 (潘明輝) 1200M 勇騎飛 24.9 23.2 23.4 (1.11.54) 配備:B",
               "2026-09-28 從化 草地 第10組 (潘明輝) 1200M 滿利時 25.2 22.6 23.1 (1.10.99) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.64,
+              "avg_speed_kmh": 60.9,
+              "norm_avg_last400": 23.89,
+              "boxed_in_pct": 33.0,
+              "wide_trip_pct": 12.0,
+              "clean_trip_pct": 55.0,
+              "extra_dist_m": 1.9,
+              "extra_dist_sec": 0.112,
+              "traffic_delay_sec": 0.143,
+              "trip_loss_sec": 0.255,
+              "mc_win_pct": 10.0,
+              "mc_top2_pct": 18.3,
+              "mc_top3_pct": 29.0,
+              "tactic": "7檔遮擋順移出外疊望空"
+            }
           }
         },
         {
@@ -4435,6 +6456,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "3檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.53,
+            "avg_speed_kmh": 61.2,
+            "norm_avg_last400": 23.95,
+            "boxed_in_pct": 39.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 60.7,
+            "extra_dist_m": 0.5,
+            "extra_dist_sec": 0.031,
+            "traffic_delay_sec": 0.168,
+            "trip_loss_sec": 0.199,
+            "mc_win_pct": 19.3,
+            "mc_top2_pct": 36.0,
+            "mc_top3_pct": 52.7,
+            "tactic": "3檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 7",
             "pedigree": "父:Sebring｜母:Snitzel's Jewel｜外祖父:Snitzel",
@@ -4452,7 +6489,23 @@
             "trials": [
               "2026-12-15 沙田 草地 第4組 (楊明綸) 1000M 海象先生 13.9 21.5 22.8 (0.58.20) 配備:CP",
               "2026-12-10 從化 全天候 第4組 (沙霖) 1200M 跑得好快 25.4 22.6 23.5 (1.11.51) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.53,
+              "avg_speed_kmh": 61.2,
+              "norm_avg_last400": 23.95,
+              "boxed_in_pct": 39.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 60.7,
+              "extra_dist_m": 0.5,
+              "extra_dist_sec": 0.031,
+              "traffic_delay_sec": 0.168,
+              "trip_loss_sec": 0.199,
+              "mc_win_pct": 19.3,
+              "mc_top2_pct": 36.0,
+              "mc_top3_pct": 52.7,
+              "tactic": "3檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -4495,6 +6548,22 @@
             "margin_lengths": 3.6,
             "tactic_note": "12檔內側無快馬順切領放"
           },
+          "trip_physics": {
+            "avg_last400": 24.19,
+            "avg_speed_kmh": 59.5,
+            "norm_avg_last400": 24.37,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 0.3,
+            "clean_trip_pct": 99.7,
+            "extra_dist_m": 0.1,
+            "extra_dist_sec": 0.006,
+            "traffic_delay_sec": 0.0,
+            "trip_loss_sec": 0.006,
+            "mc_win_pct": 15.7,
+            "mc_top2_pct": 31.3,
+            "mc_top3_pct": 42.0,
+            "tactic": "12檔內側無快馬順切領放"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 8",
             "pedigree": "父:Tarzino｜母:Kayleen｜外祖父:Towkay",
@@ -4512,7 +6581,23 @@
             "trials": [
               "2026-12-15 沙田 全天候 第8組 (杜苑欣) 1200M 東來欣賞 24.7 22.7 22.7 (1.10.19) 配備:",
               "2026-09-11 沙田 全天候 第5組 (田泰安) 1200M 包裝天王 24.6 22.8 23.4 (1.10.85) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.19,
+              "avg_speed_kmh": 59.5,
+              "norm_avg_last400": 24.37,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 0.3,
+              "clean_trip_pct": 99.7,
+              "extra_dist_m": 0.1,
+              "extra_dist_sec": 0.006,
+              "traffic_delay_sec": 0.0,
+              "trip_loss_sec": 0.006,
+              "mc_win_pct": 15.7,
+              "mc_top2_pct": 31.3,
+              "mc_top3_pct": 42.0,
+              "tactic": "12檔內側無快馬順切領放"
+            }
           }
         },
         {
@@ -4555,6 +6640,22 @@
             "margin_lengths": 3.8,
             "tactic_note": "2檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.66,
+            "avg_speed_kmh": 60.9,
+            "norm_avg_last400": 24.14,
+            "boxed_in_pct": 51.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 48.3,
+            "extra_dist_m": 0.5,
+            "extra_dist_sec": 0.027,
+            "traffic_delay_sec": 0.198,
+            "trip_loss_sec": 0.225,
+            "mc_win_pct": 6.3,
+            "mc_top2_pct": 14.7,
+            "mc_top3_pct": 24.3,
+            "tactic": "2檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Earthlight｜母:Syzygy Blossom｜外祖父:Testa Rossa",
@@ -4572,7 +6673,23 @@
             "trials": [
               "2026-10-22 沙田 全天候 第3組 (奧爾民) 1200M 多威心得 23.7 22.0 24.5 (1.10.26) 配備:B",
               "2026-09-29 沙田 全天候 第4組 (奧爾民) 1200M 良駒好友 24.9 23.1 23.2 (1.11.20) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.66,
+              "avg_speed_kmh": 60.9,
+              "norm_avg_last400": 24.14,
+              "boxed_in_pct": 51.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 48.3,
+              "extra_dist_m": 0.5,
+              "extra_dist_sec": 0.027,
+              "traffic_delay_sec": 0.198,
+              "trip_loss_sec": 0.225,
+              "mc_win_pct": 6.3,
+              "mc_top2_pct": 14.7,
+              "mc_top3_pct": 24.3,
+              "tactic": "2檔貼欄防前車減速塞車"
+            }
           }
         }
       ]
@@ -4768,6 +6885,49 @@
         "10-12": 62.0,
         "11-12": 32.0
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "正常55%/偏快25%/偏慢20%",
+        "tactical_feedback": "已套用AI戰術修正(步速NORMAL)",
+        "dangerous_fav": "3號莊家班(W:4.5｜塞車54%/外疊0%)",
+        "top_traffic_risks": [
+          "1號非凡時刻(塞0%/外84%/蝕0.16s)",
+          "3號莊家班(塞54%/外0%/蝕0.22s)",
+          "10號燊輝之星(塞36%/外4%/蝕0.24s)"
+        ],
+        "best_clean_trips": [
+          "7號有你有我(均末23.2s/望空69%)",
+          "11號同喜(均末23.49s/望空73%)",
+          "8號鋼鐵安防(均末23.54s/望空88%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "3-11",
+            "q_odds": 44.0,
+            "mc_q_pct": 18.7,
+            "ev": 6.39
+          },
+          {
+            "pair": "8-11",
+            "q_odds": 85.0,
+            "mc_q_pct": 4.0,
+            "ev": 3.64
+          },
+          {
+            "pair": "3-10",
+            "q_odds": 58.0,
+            "mc_q_pct": 8.0,
+            "ev": 3.45
+          },
+          {
+            "pair": "6-11",
+            "q_odds": 72.0,
+            "mc_q_pct": 4.0,
+            "ev": 2.94
+          }
+        ],
+        "pace_regime": "NORMAL"
+      },
       "runners": [
         {
           "no": 1,
@@ -4809,6 +6969,22 @@
             "margin_lengths": 8.6,
             "tactic_note": "10檔內側2快馬頂住恐走外疊"
           },
+          "trip_physics": {
+            "avg_last400": 23.38,
+            "avg_speed_kmh": 61.6,
+            "norm_avg_last400": 23.56,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 84.0,
+            "clean_trip_pct": 16.0,
+            "extra_dist_m": 2.6,
+            "extra_dist_sec": 0.155,
+            "traffic_delay_sec": 0.005,
+            "trip_loss_sec": 0.16,
+            "mc_win_pct": 3.0,
+            "mc_top2_pct": 7.0,
+            "mc_top3_pct": 16.7,
+            "tactic": "10檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Royal Meeting｜母:Around The Clock｜外祖父:Galileo",
@@ -4826,7 +7002,23 @@
             "trials": [
               "2026-11-19 從化 全天候 第7組 (沙霖) 1050M 添開心 16.2 22.4 22.8 (1.01.49) 配備:",
               "2026-10-12 從化 草地 第8組 (黃智弘) 1200M 綠至醒 25.1 22.6 23.1 (1.10.87) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.38,
+              "avg_speed_kmh": 61.6,
+              "norm_avg_last400": 23.56,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 84.0,
+              "clean_trip_pct": 16.0,
+              "extra_dist_m": 2.6,
+              "extra_dist_sec": 0.155,
+              "traffic_delay_sec": 0.005,
+              "trip_loss_sec": 0.16,
+              "mc_win_pct": 3.0,
+              "mc_top2_pct": 7.0,
+              "mc_top3_pct": 16.7,
+              "tactic": "10檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -4869,6 +7061,22 @@
             "margin_lengths": 8.0,
             "tactic_note": "5檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 24.11,
+            "avg_speed_kmh": 59.7,
+            "norm_avg_last400": 24.29,
+            "boxed_in_pct": 2.0,
+            "wide_trip_pct": 2.3,
+            "clean_trip_pct": 95.7,
+            "extra_dist_m": 1.0,
+            "extra_dist_sec": 0.062,
+            "traffic_delay_sec": 0.006,
+            "trip_loss_sec": 0.068,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.3,
+            "tactic": "5檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 6",
             "pedigree": "父:Exceed And Excel｜母:Epitomise｜外祖父:More Than Ready",
@@ -4886,7 +7094,23 @@
             "trials": [
               "2026-09-01 沙田 全天候 第3組 (周俊樂) 1200M 金勝名駒 23.8 22.8 24.5 (1.11.13) 配備:B",
               "2026-02-27 從化 草地 第7組 (梁甄庭) 1200M 風雲武士 24.9 22.8 24.6 (1.12.37) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.11,
+              "avg_speed_kmh": 59.7,
+              "norm_avg_last400": 24.29,
+              "boxed_in_pct": 2.0,
+              "wide_trip_pct": 2.3,
+              "clean_trip_pct": 95.7,
+              "extra_dist_m": 1.0,
+              "extra_dist_sec": 0.062,
+              "traffic_delay_sec": 0.006,
+              "trip_loss_sec": 0.068,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.3,
+              "tactic": "5檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -4929,6 +7153,22 @@
             "margin_lengths": 2.0,
             "tactic_note": "3檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.04,
+            "avg_speed_kmh": 62.5,
+            "norm_avg_last400": 23.11,
+            "boxed_in_pct": 53.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 46.3,
+            "extra_dist_m": 0.5,
+            "extra_dist_sec": 0.03,
+            "traffic_delay_sec": 0.187,
+            "trip_loss_sec": 0.217,
+            "mc_win_pct": 22.0,
+            "mc_top2_pct": 43.7,
+            "mc_top3_pct": 62.0,
+            "tactic": "3檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Doubtland｜母:Tripled｜外祖父:General Nediym",
@@ -4946,7 +7186,23 @@
             "trials": [
               "2026-09-04 從化 草地 第8組 (梁家俊) 1200M 勝兄弟 25.3 23.1 22.9 (1.11.33) 配備:",
               "2026-03-26 沙田 全天候 第3組 (鍾易禮) 1200M 祝願 24.2 22.7 23.1 (1.10.04) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.04,
+              "avg_speed_kmh": 62.5,
+              "norm_avg_last400": 23.11,
+              "boxed_in_pct": 53.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 46.3,
+              "extra_dist_m": 0.5,
+              "extra_dist_sec": 0.03,
+              "traffic_delay_sec": 0.187,
+              "trip_loss_sec": 0.217,
+              "mc_win_pct": 22.0,
+              "mc_top2_pct": 43.7,
+              "mc_top3_pct": 62.0,
+              "tactic": "3檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -4989,6 +7245,22 @@
             "margin_lengths": 14.5,
             "tactic_note": "2檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.91,
+            "avg_speed_kmh": 60.2,
+            "norm_avg_last400": 24.27,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 100.0,
+            "extra_dist_m": 0.3,
+            "extra_dist_sec": 0.018,
+            "traffic_delay_sec": 0.024,
+            "trip_loss_sec": 0.042,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "2檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 3",
             "pedigree": "父:King's Legacy｜母:Shiso｜外祖父:Exceed And Excel",
@@ -5003,7 +7275,23 @@
             "trials": [
               "2026-12-07 從化 草地 第3組 (田泰安) 1000M 星河龍駒 13.6 21.2 23.0 (0.57.87) 配備:",
               "2026-11-02 從化 草地 第1組 (田泰安) 1000M 綫路滿貫 13.6 20.6 22.4 (0.56.69) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.91,
+              "avg_speed_kmh": 60.2,
+              "norm_avg_last400": 24.27,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 100.0,
+              "extra_dist_m": 0.3,
+              "extra_dist_sec": 0.018,
+              "traffic_delay_sec": 0.024,
+              "trip_loss_sec": 0.042,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "2檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -5046,6 +7334,22 @@
             "margin_lengths": 8.4,
             "tactic_note": "1檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.14,
+            "avg_speed_kmh": 62.2,
+            "norm_avg_last400": 23.27,
+            "boxed_in_pct": 38.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 62.0,
+            "extra_dist_m": 0.5,
+            "extra_dist_sec": 0.031,
+            "traffic_delay_sec": 0.141,
+            "trip_loss_sec": 0.172,
+            "mc_win_pct": 7.0,
+            "mc_top2_pct": 17.3,
+            "mc_top3_pct": 27.3,
+            "tactic": "1檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Starspangledbanner｜母:Vivid｜外祖父:Eavesdropper",
@@ -5063,7 +7367,23 @@
             "trials": [
               "2026-09-21 從化 草地 第1組 (艾道拿) 1000M 玩笑 13.3 21.2 22.7 (0.57.20) 配備:XB",
               "2026-09-07 從化 草地 第2組 (艾道拿) 1000M 神衝萬里 13.8 21.4 22.2 (0.57.48) 配備:H"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.14,
+              "avg_speed_kmh": 62.2,
+              "norm_avg_last400": 23.27,
+              "boxed_in_pct": 38.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 62.0,
+              "extra_dist_m": 0.5,
+              "extra_dist_sec": 0.031,
+              "traffic_delay_sec": 0.141,
+              "trip_loss_sec": 0.172,
+              "mc_win_pct": 7.0,
+              "mc_top2_pct": 17.3,
+              "mc_top3_pct": 27.3,
+              "tactic": "1檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -5106,6 +7426,22 @@
             "margin_lengths": 8.2,
             "tactic_note": "11檔跟隨內側快馬切入二疊遮擋"
           },
+          "trip_physics": {
+            "avg_last400": 24.02,
+            "avg_speed_kmh": 60.0,
+            "norm_avg_last400": 24.15,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 5.7,
+            "clean_trip_pct": 94.3,
+            "extra_dist_m": 1.0,
+            "extra_dist_sec": 0.057,
+            "traffic_delay_sec": 0.0,
+            "trip_loss_sec": 0.057,
+            "mc_win_pct": 4.7,
+            "mc_top2_pct": 9.3,
+            "mc_top3_pct": 14.3,
+            "tactic": "11檔順暢切入前列省位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Cosmic Force｜母:Parjinka｜外祖父:I Am Invincible",
@@ -5123,7 +7459,23 @@
             "trials": [
               "2026-12-15 沙田 全天候 第9組 (希威森) 1200M 鋁主角 24.9 22.7 23.2 (1.10.80) 配備:",
               "2026-10-23 從化 草地 第10組 (潘明輝) 1200M 馬上盈 24.0 22.8 24.0 (1.10.85) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.02,
+              "avg_speed_kmh": 60.0,
+              "norm_avg_last400": 24.15,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 5.7,
+              "clean_trip_pct": 94.3,
+              "extra_dist_m": 1.0,
+              "extra_dist_sec": 0.057,
+              "traffic_delay_sec": 0.0,
+              "trip_loss_sec": 0.057,
+              "mc_win_pct": 4.7,
+              "mc_top2_pct": 9.3,
+              "mc_top3_pct": 14.3,
+              "tactic": "11檔順暢切入前列省位"
+            }
           }
         },
         {
@@ -5166,6 +7518,22 @@
             "margin_lengths": 5.0,
             "tactic_note": "7檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.2,
+            "avg_speed_kmh": 62.1,
+            "norm_avg_last400": 23.26,
+            "boxed_in_pct": 25.3,
+            "wide_trip_pct": 5.7,
+            "clean_trip_pct": 69.0,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.075,
+            "traffic_delay_sec": 0.101,
+            "trip_loss_sec": 0.176,
+            "mc_win_pct": 4.0,
+            "mc_top2_pct": 14.7,
+            "mc_top3_pct": 23.7,
+            "tactic": "7檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 8",
             "pedigree": "父:Mikki Isle｜母:Redan Lane｜外祖父:Flying Spur",
@@ -5183,7 +7551,23 @@
             "trials": [
               "2026-09-04 從化 草地 第3組 (艾兆禮) 1000M 大番薯 13.6 21.4 23.0 (0.58.00) 配備:P/H",
               "2025-11-21 從化 草地 第7組 (李諾宸) 1000M 行運加持 13.3 21.7 22.1 (0.57.19) 配備:H/P"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.2,
+              "avg_speed_kmh": 62.1,
+              "norm_avg_last400": 23.26,
+              "boxed_in_pct": 25.3,
+              "wide_trip_pct": 5.7,
+              "clean_trip_pct": 69.0,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.075,
+              "traffic_delay_sec": 0.101,
+              "trip_loss_sec": 0.176,
+              "mc_win_pct": 4.0,
+              "mc_top2_pct": 14.7,
+              "mc_top3_pct": 23.7,
+              "tactic": "7檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -5226,6 +7610,22 @@
             "margin_lengths": 4.6,
             "tactic_note": "4檔順暢切入貼欄前列"
           },
+          "trip_physics": {
+            "avg_last400": 23.54,
+            "avg_speed_kmh": 61.2,
+            "norm_avg_last400": 23.74,
+            "boxed_in_pct": 12.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 87.7,
+            "extra_dist_m": 0.7,
+            "extra_dist_sec": 0.042,
+            "traffic_delay_sec": 0.064,
+            "trip_loss_sec": 0.106,
+            "mc_win_pct": 1.0,
+            "mc_top2_pct": 7.7,
+            "mc_top3_pct": 20.0,
+            "tactic": "4檔內欄省位待機移出"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Zoustar｜母:Sunset Rock｜外祖父:Domesday",
@@ -5243,7 +7643,23 @@
             "trials": [
               "2026-09-02 沙田 全天候 第2組 (梁家俊) 1200M 頑童 24.5 22.8 23.6 (1.10.91) 配備:",
               "2026-01-10 跑馬地 草地 第5組 (金誠剛) 1000M 國千金 13.6 22.2 23.0 (0.58.81) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.54,
+              "avg_speed_kmh": 61.2,
+              "norm_avg_last400": 23.74,
+              "boxed_in_pct": 12.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 87.7,
+              "extra_dist_m": 0.7,
+              "extra_dist_sec": 0.042,
+              "traffic_delay_sec": 0.064,
+              "trip_loss_sec": 0.106,
+              "mc_win_pct": 1.0,
+              "mc_top2_pct": 7.7,
+              "mc_top3_pct": 20.0,
+              "tactic": "4檔內欄省位待機移出"
+            }
           }
         },
         {
@@ -5286,6 +7702,22 @@
             "margin_lengths": 4.8,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.7,
+            "avg_speed_kmh": 60.8,
+            "norm_avg_last400": 23.83,
+            "boxed_in_pct": 8.7,
+            "wide_trip_pct": 16.7,
+            "clean_trip_pct": 74.6,
+            "extra_dist_m": 1.4,
+            "extra_dist_sec": 0.083,
+            "traffic_delay_sec": 0.039,
+            "trip_loss_sec": 0.122,
+            "mc_win_pct": 2.7,
+            "mc_top2_pct": 4.7,
+            "mc_top3_pct": 9.0,
+            "tactic": "6檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "愛爾蘭 / 5",
             "pedigree": "父:Oasis Dream｜母:Mujadil Lachy｜外祖父:Kyllachy",
@@ -5303,7 +7735,23 @@
             "trials": [
               "2026-12-04 從化 草地 第4組 (陳嘉熙) 1000M 美好夢想 13.9 21.2 22.8 (0.57.90) 配備:",
               "2026-09-03 沙田 全天候 第1組 (黃智弘) 1200M 星運傳奇 24.4 22.8 22.7 (1.09.97) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.7,
+              "avg_speed_kmh": 60.8,
+              "norm_avg_last400": 23.83,
+              "boxed_in_pct": 8.7,
+              "wide_trip_pct": 16.7,
+              "clean_trip_pct": 74.6,
+              "extra_dist_m": 1.4,
+              "extra_dist_sec": 0.083,
+              "traffic_delay_sec": 0.039,
+              "trip_loss_sec": 0.122,
+              "mc_win_pct": 2.7,
+              "mc_top2_pct": 4.7,
+              "mc_top3_pct": 9.0,
+              "tactic": "6檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -5346,6 +7794,22 @@
             "margin_lengths": 2.2,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.23,
+            "avg_speed_kmh": 62.0,
+            "norm_avg_last400": 23.62,
+            "boxed_in_pct": 36.3,
+            "wide_trip_pct": 4.3,
+            "clean_trip_pct": 59.4,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.078,
+            "traffic_delay_sec": 0.166,
+            "trip_loss_sec": 0.244,
+            "mc_win_pct": 14.0,
+            "mc_top2_pct": 34.7,
+            "mc_top3_pct": 50.0,
+            "tactic": "8檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Tassort｜母:Pentangili｜外祖父:Star Witness",
@@ -5363,7 +7827,23 @@
             "trials": [
               "2026-11-23 從化 草地 第3組 (哥拉利) 1000M 雷神勇士 13.4 21.1 23.0 (0.57.51) 配備:CP",
               "2026-10-09 跑馬地 草地 第7組 (鍾易禮) 1000M 燊輝之星 13.2 22.9 22.9 (0.59.09) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.23,
+              "avg_speed_kmh": 62.0,
+              "norm_avg_last400": 23.62,
+              "boxed_in_pct": 36.3,
+              "wide_trip_pct": 4.3,
+              "clean_trip_pct": 59.4,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.078,
+              "traffic_delay_sec": 0.166,
+              "trip_loss_sec": 0.244,
+              "mc_win_pct": 14.0,
+              "mc_top2_pct": 34.7,
+              "mc_top3_pct": 50.0,
+              "tactic": "8檔遮擋順移出外疊望空"
+            }
           }
         },
         {
@@ -5406,6 +7886,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "9檔內側無快馬順切領放"
           },
+          "trip_physics": {
+            "avg_last400": 23.49,
+            "avg_speed_kmh": 61.3,
+            "norm_avg_last400": 23.62,
+            "boxed_in_pct": 27.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 72.7,
+            "extra_dist_m": 0.4,
+            "extra_dist_sec": 0.022,
+            "traffic_delay_sec": 0.101,
+            "trip_loss_sec": 0.123,
+            "mc_win_pct": 40.7,
+            "mc_top2_pct": 57.0,
+            "mc_top3_pct": 67.7,
+            "tactic": "9檔內側無快馬順切領放"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 6",
             "pedigree": "父:Exceed And Excel｜母:Tempt Me Not｜外祖父:Strategic Maneuver",
@@ -5423,7 +7919,23 @@
             "trials": [
               "2026-11-27 從化 草地 第4組 (蔡明紹) 1000M 同喜 13.4 21.6 23.0 (0.58.09) 配備:",
               "2026-08-25 沙田 全天候 第3組 (希威森) 1200M 良駒好友 24.2 22.5 23.9 (1.10.66) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.49,
+              "avg_speed_kmh": 61.3,
+              "norm_avg_last400": 23.62,
+              "boxed_in_pct": 27.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 72.7,
+              "extra_dist_m": 0.4,
+              "extra_dist_sec": 0.022,
+              "traffic_delay_sec": 0.101,
+              "trip_loss_sec": 0.123,
+              "mc_win_pct": 40.7,
+              "mc_top2_pct": 57.0,
+              "mc_top3_pct": 67.7,
+              "tactic": "9檔內側無快馬順切領放"
+            }
           }
         },
         {
@@ -5466,6 +7978,22 @@
             "margin_lengths": 8.8,
             "tactic_note": "12檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.68,
+            "avg_speed_kmh": 60.8,
+            "norm_avg_last400": 23.8,
+            "boxed_in_pct": 21.0,
+            "wide_trip_pct": 9.0,
+            "clean_trip_pct": 70.0,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.079,
+            "traffic_delay_sec": 0.088,
+            "trip_loss_sec": 0.167,
+            "mc_win_pct": 1.0,
+            "mc_top2_pct": 4.0,
+            "mc_top3_pct": 9.0,
+            "tactic": "12檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Tassort｜母:Grenada｜外祖父:Dolphin Street",
@@ -5483,7 +8011,23 @@
             "trials": [
               "2026-09-08 沙田 全天候 第4組 (潘明輝) 1200M 鴻盛贏冠 24.3 23.2 23.1 (1.10.66) 配備:H/XB",
               "2026-06-23 沙田 全天候 第4組 (潘頓) 1200M 天風雲 24.6 22.5 23.7 (1.10.88) 配備:H"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.68,
+              "avg_speed_kmh": 60.8,
+              "norm_avg_last400": 23.8,
+              "boxed_in_pct": 21.0,
+              "wide_trip_pct": 9.0,
+              "clean_trip_pct": 70.0,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.079,
+              "traffic_delay_sec": 0.088,
+              "trip_loss_sec": 0.167,
+              "mc_win_pct": 1.0,
+              "mc_top2_pct": 4.0,
+              "mc_top3_pct": 9.0,
+              "tactic": "12檔遮擋順移出外疊望空"
+            }
           }
         }
       ]
@@ -5679,6 +8223,49 @@
         "10-12": 17.0,
         "11-12": 59.0
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "正常55%/偏快25%/偏慢20%",
+        "tactical_feedback": "已套用AI戰術修正(步速NORMAL)",
+        "dangerous_fav": "10號明德輝煌(W:4.0｜塞車43%/外疊5%)",
+        "top_traffic_risks": [
+          "8號喵喵怪(塞72%/外0%/蝕0.34s)",
+          "10號明德輝煌(塞43%/外5%/蝕0.28s)",
+          "11號從化之星(塞0%/外61%/蝕0.15s)"
+        ],
+        "best_clean_trips": [
+          "12號高速婆婆(均末22.29s/望空92%)",
+          "2號藍美驕陽(均末22.82s/望空81%)",
+          "6號唯美動人(均末22.82s/望空73%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "10-12",
+            "q_odds": 49.0,
+            "mc_q_pct": 39.3,
+            "ev": 12.57
+          },
+          {
+            "pair": "6-10",
+            "q_odds": 26.0,
+            "mc_q_pct": 11.0,
+            "ev": 2.68
+          },
+          {
+            "pair": "4-10",
+            "q_odds": 35.0,
+            "mc_q_pct": 8.3,
+            "ev": 2.35
+          },
+          {
+            "pair": "5-10",
+            "q_odds": 43.0,
+            "mc_q_pct": 5.3,
+            "ev": 1.95
+          }
+        ],
+        "pace_regime": "NORMAL"
+      },
       "runners": [
         {
           "no": 1,
@@ -5720,6 +8307,22 @@
             "margin_lengths": 10.5,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.14,
+            "avg_speed_kmh": 62.2,
+            "norm_avg_last400": 23.23,
+            "boxed_in_pct": 1.3,
+            "wide_trip_pct": 2.0,
+            "clean_trip_pct": 96.7,
+            "extra_dist_m": 1.2,
+            "extra_dist_sec": 0.075,
+            "traffic_delay_sec": 0.004,
+            "trip_loss_sec": 0.079,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "6檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 8",
             "pedigree": "父:Myboycharlie｜母:Isador Amore｜外祖父:Hidden Dragon",
@@ -5737,7 +8340,23 @@
             "trials": [
               "2026-09-28 從化 草地 第7組 (蔡明紹) 1200M 相映紅 24.3 22.0 23.6 (1.09.98) 配備:XB",
               "2026-09-04 從化 草地 第1組 (愛民) 1000M 正本巨星 13.7 21.3 21.7 (0.56.76) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.14,
+              "avg_speed_kmh": 62.2,
+              "norm_avg_last400": 23.23,
+              "boxed_in_pct": 1.3,
+              "wide_trip_pct": 2.0,
+              "clean_trip_pct": 96.7,
+              "extra_dist_m": 1.2,
+              "extra_dist_sec": 0.075,
+              "traffic_delay_sec": 0.004,
+              "trip_loss_sec": 0.079,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "6檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -5780,6 +8399,22 @@
             "margin_lengths": 11.1,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 22.82,
+            "avg_speed_kmh": 63.1,
+            "norm_avg_last400": 22.79,
+            "boxed_in_pct": 16.3,
+            "wide_trip_pct": 2.7,
+            "clean_trip_pct": 81.0,
+            "extra_dist_m": 1.1,
+            "extra_dist_sec": 0.069,
+            "traffic_delay_sec": 0.072,
+            "trip_loss_sec": 0.141,
+            "mc_win_pct": 0.7,
+            "mc_top2_pct": 3.0,
+            "mc_top3_pct": 8.0,
+            "tactic": "8檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "阿根廷 / 3",
             "pedigree": "父:Angiolo｜母:To Snow｜外祖父:Fortify",
@@ -5792,7 +8427,23 @@
             "trials": [
               "2026-12-15 沙田 全天候 第8組 (黎應揚) 1200M 東來欣賞 24.7 22.7 22.7 (1.10.19) 配備:",
               "2026-12-04 從化 草地 第7組 (梁家俊) 1200M 小霸王 25.2 22.7 22.4 (1.10.37) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.82,
+              "avg_speed_kmh": 63.1,
+              "norm_avg_last400": 22.79,
+              "boxed_in_pct": 16.3,
+              "wide_trip_pct": 2.7,
+              "clean_trip_pct": 81.0,
+              "extra_dist_m": 1.1,
+              "extra_dist_sec": 0.069,
+              "traffic_delay_sec": 0.072,
+              "trip_loss_sec": 0.141,
+              "mc_win_pct": 0.7,
+              "mc_top2_pct": 3.0,
+              "mc_top3_pct": 8.0,
+              "tactic": "8檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -5835,6 +8486,22 @@
             "margin_lengths": 9.1,
             "tactic_note": "9檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.59,
+            "avg_speed_kmh": 61.0,
+            "norm_avg_last400": 23.51,
+            "boxed_in_pct": 8.0,
+            "wide_trip_pct": 29.0,
+            "clean_trip_pct": 63.0,
+            "extra_dist_m": 1.6,
+            "extra_dist_sec": 0.098,
+            "traffic_delay_sec": 0.039,
+            "trip_loss_sec": 0.137,
+            "mc_win_pct": 1.7,
+            "mc_top2_pct": 6.3,
+            "mc_top3_pct": 12.0,
+            "tactic": "9檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "愛爾蘭 / 4",
             "pedigree": "父:Kodiac｜母:Symbol Of Love｜外祖父:Shamardal",
@@ -5852,7 +8519,23 @@
             "trials": [
               "2026-09-10 從化 全天候 第1組 (祖利曼) 1200M 熾烈神駒 24.0 21.5 23.5 (1.09.03) 配備:",
               "2025-09-29 從化 草地 第8組 (祖利曼) 1200M 睿盛人生 25.4 22.9 23.0 (1.11.30) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.59,
+              "avg_speed_kmh": 61.0,
+              "norm_avg_last400": 23.51,
+              "boxed_in_pct": 8.0,
+              "wide_trip_pct": 29.0,
+              "clean_trip_pct": 63.0,
+              "extra_dist_m": 1.6,
+              "extra_dist_sec": 0.098,
+              "traffic_delay_sec": 0.039,
+              "trip_loss_sec": 0.137,
+              "mc_win_pct": 1.7,
+              "mc_top2_pct": 6.3,
+              "mc_top3_pct": 12.0,
+              "tactic": "9檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -5895,6 +8578,22 @@
             "margin_lengths": 9.7,
             "tactic_note": "5檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.16,
+            "avg_speed_kmh": 62.2,
+            "norm_avg_last400": 23.12,
+            "boxed_in_pct": 32.0,
+            "wide_trip_pct": 9.7,
+            "clean_trip_pct": 58.3,
+            "extra_dist_m": 1.4,
+            "extra_dist_sec": 0.082,
+            "traffic_delay_sec": 0.118,
+            "trip_loss_sec": 0.2,
+            "mc_win_pct": 5.7,
+            "mc_top2_pct": 15.0,
+            "mc_top3_pct": 32.3,
+            "tactic": "5檔防前車轉弱受困遲望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 7",
             "pedigree": "父:Safeguard｜母:Dabang｜外祖父:He's A Decoy",
@@ -5912,7 +8611,23 @@
             "trials": [
               "2026-12-15 沙田 全天候 第8組 (黃寶妮) 1200M 東來欣賞 24.7 22.7 22.7 (1.10.19) 配備:XB",
               "2026-10-05 從化 草地 第1組 (田泰安) 1000M 超乎想像 13.4 21.0 22.4 (0.56.81) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.16,
+              "avg_speed_kmh": 62.2,
+              "norm_avg_last400": 23.12,
+              "boxed_in_pct": 32.0,
+              "wide_trip_pct": 9.7,
+              "clean_trip_pct": 58.3,
+              "extra_dist_m": 1.4,
+              "extra_dist_sec": 0.082,
+              "traffic_delay_sec": 0.118,
+              "trip_loss_sec": 0.2,
+              "mc_win_pct": 5.7,
+              "mc_top2_pct": 15.0,
+              "mc_top3_pct": 32.3,
+              "tactic": "5檔防前車轉弱受困遲望空"
+            }
           }
         },
         {
@@ -5955,6 +8670,22 @@
             "margin_lengths": 10.7,
             "tactic_note": "11檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.33,
+            "avg_speed_kmh": 61.7,
+            "norm_avg_last400": 23.27,
+            "boxed_in_pct": 23.0,
+            "wide_trip_pct": 5.7,
+            "clean_trip_pct": 71.3,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.075,
+            "traffic_delay_sec": 0.083,
+            "trip_loss_sec": 0.158,
+            "mc_win_pct": 2.7,
+            "mc_top2_pct": 8.3,
+            "mc_top3_pct": 15.7,
+            "tactic": "11檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 6",
             "pedigree": "父:Capitalist｜母:We Can Dance｜外祖父:Shinzig",
@@ -5972,7 +8703,23 @@
             "trials": [
               "2026-09-29 沙田 全天候 第1組 (黃寶妮) 1200M 泰坦 24.7 23.8 22.7 (1.11.25) 配備:",
               "2026-08-30 沙田 草地 第1組 (黃寶妮) 1000M 嘉應高昇 13.5 20.8 22.4 (0.56.73) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.33,
+              "avg_speed_kmh": 61.7,
+              "norm_avg_last400": 23.27,
+              "boxed_in_pct": 23.0,
+              "wide_trip_pct": 5.7,
+              "clean_trip_pct": 71.3,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.075,
+              "traffic_delay_sec": 0.083,
+              "trip_loss_sec": 0.158,
+              "mc_win_pct": 2.7,
+              "mc_top2_pct": 8.3,
+              "mc_top3_pct": 15.7,
+              "tactic": "11檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -6015,6 +8762,22 @@
             "margin_lengths": 9.5,
             "tactic_note": "2檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 22.82,
+            "avg_speed_kmh": 63.1,
+            "norm_avg_last400": 22.79,
+            "boxed_in_pct": 27.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 72.7,
+            "extra_dist_m": 0.4,
+            "extra_dist_sec": 0.022,
+            "traffic_delay_sec": 0.105,
+            "trip_loss_sec": 0.127,
+            "mc_win_pct": 7.3,
+            "mc_top2_pct": 22.7,
+            "mc_top3_pct": 45.7,
+            "tactic": "2檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Lucky Vega｜母:Soosa Rama｜外祖父:Bel Esprit",
@@ -6027,7 +8790,23 @@
             "trials": [
               "2026-12-04 從化 草地 第8組 (楊明綸) 1200M 好友心得 25.7 22.7 22.6 (1.11.08) 配備:",
               "2026-11-19 從化 全天候 第2組 (湯瑪善) 1200M 香港心 24.6 22.0 23.8 (1.10.49) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.82,
+              "avg_speed_kmh": 63.1,
+              "norm_avg_last400": 22.79,
+              "boxed_in_pct": 27.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 72.7,
+              "extra_dist_m": 0.4,
+              "extra_dist_sec": 0.022,
+              "traffic_delay_sec": 0.105,
+              "trip_loss_sec": 0.127,
+              "mc_win_pct": 7.3,
+              "mc_top2_pct": 22.7,
+              "mc_top3_pct": 45.7,
+              "tactic": "2檔二疊望空直路發力"
+            }
           }
         },
         {
@@ -6070,6 +8849,22 @@
             "margin_lengths": 8.9,
             "tactic_note": "4檔順放守好位"
           },
+          "trip_physics": {
+            "avg_last400": 24.05,
+            "avg_speed_kmh": 59.9,
+            "norm_avg_last400": 23.98,
+            "boxed_in_pct": 12.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 87.3,
+            "extra_dist_m": 0.3,
+            "extra_dist_sec": 0.016,
+            "traffic_delay_sec": 0.042,
+            "trip_loss_sec": 0.058,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.3,
+            "tactic": "4檔順放守好位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Tassort｜母:Happy Highway｜外祖父:Magic Albert",
@@ -6087,7 +8882,23 @@
             "trials": [
               "2026-12-07 從化 草地 第2組 (蔡明紹) 1000M 專心一意 13.5 21.0 22.8 (0.57.39) 配備:B/XB",
               "2026-08-30 沙田 草地 第5組 (潘頓) 1000M 烈焰光芒 13.6 21.1 23.2 (0.57.95) 配備:B/XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.05,
+              "avg_speed_kmh": 59.9,
+              "norm_avg_last400": 23.98,
+              "boxed_in_pct": 12.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 87.3,
+              "extra_dist_m": 0.3,
+              "extra_dist_sec": 0.016,
+              "traffic_delay_sec": 0.042,
+              "trip_loss_sec": 0.058,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.3,
+              "tactic": "4檔順放守好位"
+            }
           }
         },
         {
@@ -6130,6 +8941,22 @@
             "margin_lengths": 4.9,
             "tactic_note": "1檔順暢切入貼欄前列"
           },
+          "trip_physics": {
+            "avg_last400": 23.3,
+            "avg_speed_kmh": 61.8,
+            "norm_avg_last400": 23.21,
+            "boxed_in_pct": 72.3,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 27.7,
+            "extra_dist_m": 0.7,
+            "extra_dist_sec": 0.043,
+            "traffic_delay_sec": 0.295,
+            "trip_loss_sec": 0.338,
+            "mc_win_pct": 3.3,
+            "mc_top2_pct": 9.0,
+            "mc_top3_pct": 15.0,
+            "tactic": "1檔貼欄防前車減速塞車"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 6",
             "pedigree": "父:Showtime｜母:Avanti Rose｜外祖父:Ambidexter",
@@ -6147,7 +8974,23 @@
             "trials": [
               "2026-09-04 從化 草地 第2組 (霍宏聲) 1000M 致力之城 13.4 21.4 22.4 (0.57.25) 配備:V",
               "2025-10-13 從化 草地 第7組 (周俊樂) 1200M 氣勢 24.5 22.4 23.4 (1.10.37) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.3,
+              "avg_speed_kmh": 61.8,
+              "norm_avg_last400": 23.21,
+              "boxed_in_pct": 72.3,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 27.7,
+              "extra_dist_m": 0.7,
+              "extra_dist_sec": 0.043,
+              "traffic_delay_sec": 0.295,
+              "trip_loss_sec": 0.338,
+              "mc_win_pct": 3.3,
+              "mc_top2_pct": 9.0,
+              "mc_top3_pct": 15.0,
+              "tactic": "1檔貼欄防前車減速塞車"
+            }
           }
         },
         {
@@ -6190,6 +9033,22 @@
             "margin_lengths": 11.5,
             "tactic_note": "10檔跟隨內側快馬切入二疊遮擋"
           },
+          "trip_physics": {
+            "avg_last400": 24.72,
+            "avg_speed_kmh": 58.2,
+            "norm_avg_last400": 24.73,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 8.7,
+            "clean_trip_pct": 91.3,
+            "extra_dist_m": 1.2,
+            "extra_dist_sec": 0.073,
+            "traffic_delay_sec": 0.0,
+            "trip_loss_sec": 0.073,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "10檔順暢切入前列省位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Sooboog｜母:Andronica｜外祖父:Mujahid",
@@ -6207,7 +9066,23 @@
             "trials": [
               "2026-12-15 沙田 草地 第5組 (黃寶妮) 800M 北地烈馬 24.2 22.0 (0.46.23) 配備:",
               "2026-04-28 沙田 全天候 第2組 (袁幸堯) 1200M 北地烈馬 23.8 21.9 23.3 (1.09.09) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.72,
+              "avg_speed_kmh": 58.2,
+              "norm_avg_last400": 24.73,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 8.7,
+              "clean_trip_pct": 91.3,
+              "extra_dist_m": 1.2,
+              "extra_dist_sec": 0.073,
+              "traffic_delay_sec": 0.0,
+              "trip_loss_sec": 0.073,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "10檔順暢切入前列省位"
+            }
           }
         },
         {
@@ -6250,6 +9125,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "7檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 22.98,
+            "avg_speed_kmh": 62.7,
+            "norm_avg_last400": 22.9,
+            "boxed_in_pct": 43.0,
+            "wide_trip_pct": 5.3,
+            "clean_trip_pct": 51.7,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.08,
+            "traffic_delay_sec": 0.198,
+            "trip_loss_sec": 0.278,
+            "mc_win_pct": 64.3,
+            "mc_top2_pct": 76.7,
+            "mc_top3_pct": 84.7,
+            "tactic": "7檔外受封改借內欄楔位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Written By｜母:Idol｜外祖父:Fastnet Rock",
@@ -6267,7 +9158,23 @@
             "trials": [
               "2026-08-25 從化 草地 第2組 (沙里扎) 1200M 巴閉王 24.4 22.2 24.5 (1.11.18) 配備:",
               "2026-04-23 從化 全天候 第3組 (哥拉利) 1200M 機械騎士 23.8 22.0 25.0 (1.10.88) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.98,
+              "avg_speed_kmh": 62.7,
+              "norm_avg_last400": 22.9,
+              "boxed_in_pct": 43.0,
+              "wide_trip_pct": 5.3,
+              "clean_trip_pct": 51.7,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.08,
+              "traffic_delay_sec": 0.198,
+              "trip_loss_sec": 0.278,
+              "mc_win_pct": 64.3,
+              "mc_top2_pct": 76.7,
+              "mc_top3_pct": 84.7,
+              "tactic": "7檔外受封改借內欄楔位"
+            }
           }
         },
         {
@@ -6310,6 +9217,22 @@
             "margin_lengths": 10.9,
             "tactic_note": "12檔內側3快馬頂住恐走外疊"
           },
+          "trip_physics": {
+            "avg_last400": 23.12,
+            "avg_speed_kmh": 62.3,
+            "norm_avg_last400": 23.18,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 61.0,
+            "clean_trip_pct": 39.0,
+            "extra_dist_m": 2.4,
+            "extra_dist_sec": 0.142,
+            "traffic_delay_sec": 0.009,
+            "trip_loss_sec": 0.151,
+            "mc_win_pct": 0.3,
+            "mc_top2_pct": 2.7,
+            "mc_top3_pct": 6.3,
+            "tactic": "12檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:I Am Invincible｜母:Jalan Jalan｜外祖父:Foreplay",
@@ -6327,7 +9250,23 @@
             "trials": [
               "2026-10-30 沙田 全天候 第4組 (田泰安) 1050M 從化之星 16.0 21.9 22.4 (1.00.35) 配備:",
               "2026-08-31 從化 草地 第5組 (周俊樂) 800M 飛來霸 23.6 22.1 (0.45.79) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.12,
+              "avg_speed_kmh": 62.3,
+              "norm_avg_last400": 23.18,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 61.0,
+              "clean_trip_pct": 39.0,
+              "extra_dist_m": 2.4,
+              "extra_dist_sec": 0.142,
+              "traffic_delay_sec": 0.009,
+              "trip_loss_sec": 0.151,
+              "mc_win_pct": 0.3,
+              "mc_top2_pct": 2.7,
+              "mc_top3_pct": 6.3,
+              "tactic": "12檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -6370,6 +9309,22 @@
             "margin_lengths": 9.3,
             "tactic_note": "3檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 22.29,
+            "avg_speed_kmh": 64.6,
+            "norm_avg_last400": 22.36,
+            "boxed_in_pct": 7.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 92.3,
+            "extra_dist_m": 0.3,
+            "extra_dist_sec": 0.016,
+            "traffic_delay_sec": 0.044,
+            "trip_loss_sec": 0.06,
+            "mc_win_pct": 14.0,
+            "mc_top2_pct": 56.3,
+            "mc_top3_pct": 80.0,
+            "tactic": "3檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Toronado｜母:Bianslick｜外祖父:Bianconi",
@@ -6385,7 +9340,23 @@
             "trials": [
               "2026-10-12 從化 草地 第2組 (黃智弘) 1000M 萬勝君子 14.0 22.1 22.9 (0.59.01) 配備:",
               "2026-10-05 從化 草地 第5組 (黃智弘) 800M 智仁勇 24.2 21.5 (0.45.75) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.29,
+              "avg_speed_kmh": 64.6,
+              "norm_avg_last400": 22.36,
+              "boxed_in_pct": 7.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 92.3,
+              "extra_dist_m": 0.3,
+              "extra_dist_sec": 0.016,
+              "traffic_delay_sec": 0.044,
+              "trip_loss_sec": 0.06,
+              "mc_win_pct": 14.0,
+              "mc_top2_pct": 56.3,
+              "mc_top3_pct": 80.0,
+              "tactic": "3檔遮擋順移出外疊望空"
+            }
           }
         }
       ]
@@ -6581,6 +9552,49 @@
         "10-12": 50.0,
         "11-12": 56.0
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "正常55%/偏快25%/偏慢20%",
+        "tactical_feedback": "已套用AI戰術修正(步速NORMAL)",
+        "dangerous_fav": "",
+        "top_traffic_risks": [
+          "12號價值傳承(塞2%/外49%/蝕0.15s)",
+          "6號賀長勝(塞33%/外0%/蝕0.15s)",
+          "1號驕陽雄心(塞0%/外39%/蝕0.10s)"
+        ],
+        "best_clean_trips": [
+          "8號運來至寶(均末22.82s/望空84%)",
+          "10號大樹萃星(均末22.82s/望空81%)",
+          "5號活力高球(均末22.92s/望空78%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "4-12",
+            "q_odds": 17.0,
+            "mc_q_pct": 18.3,
+            "ev": 2.3
+          },
+          {
+            "pair": "4-5",
+            "q_odds": 85.0,
+            "mc_q_pct": 2.7,
+            "ev": 2.05
+          },
+          {
+            "pair": "4-8",
+            "q_odds": 57.0,
+            "mc_q_pct": 3.7,
+            "ev": 1.79
+          },
+          {
+            "pair": "1-12",
+            "q_odds": 32.0,
+            "mc_q_pct": 7.3,
+            "ev": 1.73
+          }
+        ],
+        "pace_regime": "NORMAL"
+      },
       "runners": [
         {
           "no": 1,
@@ -6622,6 +9636,22 @@
             "margin_lengths": 4.8,
             "tactic_note": "12檔內側2快馬頂住恐走外疊"
           },
+          "trip_physics": {
+            "avg_last400": 23.26,
+            "avg_speed_kmh": 61.9,
+            "norm_avg_last400": 23.17,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 39.0,
+            "clean_trip_pct": 61.0,
+            "extra_dist_m": 1.7,
+            "extra_dist_sec": 0.103,
+            "traffic_delay_sec": 0.002,
+            "trip_loss_sec": 0.105,
+            "mc_win_pct": 12.7,
+            "mc_top2_pct": 23.3,
+            "mc_top3_pct": 37.7,
+            "tactic": "12檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:D'Argento｜母:Sarawak｜外祖父:Hussonet",
@@ -6639,7 +9669,23 @@
             "trials": [
               "2026-09-11 沙田 全天候 第3組 (黃智弘) 1200M 繼往開來 23.8 22.4 23.6 (1.09.80) 配備:CP",
               "2026-08-28 沙田 全天候 第2組 (黃智弘) 1200M 財將 24.1 22.8 24.4 (1.11.33) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.26,
+              "avg_speed_kmh": 61.9,
+              "norm_avg_last400": 23.17,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 39.0,
+              "clean_trip_pct": 61.0,
+              "extra_dist_m": 1.7,
+              "extra_dist_sec": 0.103,
+              "traffic_delay_sec": 0.002,
+              "trip_loss_sec": 0.105,
+              "mc_win_pct": 12.7,
+              "mc_top2_pct": 23.3,
+              "mc_top3_pct": 37.7,
+              "tactic": "12檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -6682,6 +9728,22 @@
             "margin_lengths": 4.4,
             "tactic_note": "1檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.1,
+            "avg_speed_kmh": 62.3,
+            "norm_avg_last400": 22.97,
+            "boxed_in_pct": 1.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 99.0,
+            "extra_dist_m": 0.2,
+            "extra_dist_sec": 0.01,
+            "traffic_delay_sec": 0.005,
+            "trip_loss_sec": 0.015,
+            "mc_win_pct": 2.3,
+            "mc_top2_pct": 8.3,
+            "mc_top3_pct": 13.0,
+            "tactic": "1檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Pierata｜母:Plastered｜外祖父:Wilburn",
@@ -6699,7 +9761,23 @@
             "trials": [
               "2026-12-08 沙田 全天候 第2組 (霍宏聲) 1200M 紅衣醒目 25.1 23.7 23.6 (1.12.40) 配備:",
               "2026-11-06 從化 草地 第7組 (徐君禮) 1200M 健康波 25.3 22.6 22.8 (1.10.74) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.1,
+              "avg_speed_kmh": 62.3,
+              "norm_avg_last400": 22.97,
+              "boxed_in_pct": 1.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 99.0,
+              "extra_dist_m": 0.2,
+              "extra_dist_sec": 0.01,
+              "traffic_delay_sec": 0.005,
+              "trip_loss_sec": 0.015,
+              "mc_win_pct": 2.3,
+              "mc_top2_pct": 8.3,
+              "mc_top3_pct": 13.0,
+              "tactic": "1檔二疊望空直路發力"
+            }
           }
         },
         {
@@ -6742,6 +9820,22 @@
             "margin_lengths": 12.0,
             "tactic_note": "5檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.98,
+            "avg_speed_kmh": 60.1,
+            "norm_avg_last400": 24.03,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 4.0,
+            "clean_trip_pct": 96.0,
+            "extra_dist_m": 1.0,
+            "extra_dist_sec": 0.06,
+            "traffic_delay_sec": 0.001,
+            "trip_loss_sec": 0.061,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "5檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Universal Ruler｜母:Full Time｜外祖父:Blackfriars",
@@ -6757,7 +9851,23 @@
             "trials": [
               "2026-11-20 沙田 全天候 第3組 (周俊樂) 1050M 星際快車 16.6 22.1 22.4 (1.01.19) 配備:B",
               "2026-11-03 沙田 全天候 第4組 (金誠剛) 1050M 年少首領 16.1 22.8 22.9 (1.01.86) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.98,
+              "avg_speed_kmh": 60.1,
+              "norm_avg_last400": 24.03,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 4.0,
+              "clean_trip_pct": 96.0,
+              "extra_dist_m": 1.0,
+              "extra_dist_sec": 0.06,
+              "traffic_delay_sec": 0.001,
+              "trip_loss_sec": 0.061,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "5檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -6800,6 +9910,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "3檔順放守好位"
           },
+          "trip_physics": {
+            "avg_last400": 23.04,
+            "avg_speed_kmh": 62.5,
+            "norm_avg_last400": 22.97,
+            "boxed_in_pct": 15.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 84.3,
+            "extra_dist_m": 0.3,
+            "extra_dist_sec": 0.015,
+            "traffic_delay_sec": 0.048,
+            "trip_loss_sec": 0.063,
+            "mc_win_pct": 33.0,
+            "mc_top2_pct": 52.7,
+            "mc_top3_pct": 66.0,
+            "tactic": "3檔順放守好位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Foxwedge｜母:Talkingdol｜外祖父:Northern Meteor",
@@ -6817,7 +9943,23 @@
             "trials": [
               "2026-12-01 沙田 全天候 第1組 (袁幸堯) 1200M 喜慶寶 24.2 22.0 23.3 (1.09.55) 配備:B",
               "2026-10-13 沙田 全天候 第8組 (周俊樂) 1200M 綠至尊 24.6 23.0 23.0 (1.10.62) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.04,
+              "avg_speed_kmh": 62.5,
+              "norm_avg_last400": 22.97,
+              "boxed_in_pct": 15.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 84.3,
+              "extra_dist_m": 0.3,
+              "extra_dist_sec": 0.015,
+              "traffic_delay_sec": 0.048,
+              "trip_loss_sec": 0.063,
+              "mc_win_pct": 33.0,
+              "mc_top2_pct": 52.7,
+              "mc_top3_pct": 66.0,
+              "tactic": "3檔順放守好位"
+            }
           }
         },
         {
@@ -6860,6 +10002,22 @@
             "margin_lengths": 12.6,
             "tactic_note": "7檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 22.92,
+            "avg_speed_kmh": 62.8,
+            "norm_avg_last400": 22.93,
+            "boxed_in_pct": 22.0,
+            "wide_trip_pct": 0.3,
+            "clean_trip_pct": 77.7,
+            "extra_dist_m": 1.2,
+            "extra_dist_sec": 0.074,
+            "traffic_delay_sec": 0.067,
+            "trip_loss_sec": 0.141,
+            "mc_win_pct": 2.0,
+            "mc_top2_pct": 6.7,
+            "mc_top3_pct": 12.0,
+            "tactic": "7檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 4",
             "pedigree": "父:Time Test｜母:Lady Muskwa｜外祖父:Per Incanto",
@@ -6874,7 +10032,23 @@
             "trials": [
               "2026-12-04 從化 草地 第1組 (班德禮) 1000M 嘉應耀昇 13.6 20.8 22.9 (0.57.33) 配備:",
               "2026-10-27 沙田 全天候 第3組 (班德禮) 1200M 活力高球 24.2 22.7 23.8 (1.10.79) 配備:H"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.92,
+              "avg_speed_kmh": 62.8,
+              "norm_avg_last400": 22.93,
+              "boxed_in_pct": 22.0,
+              "wide_trip_pct": 0.3,
+              "clean_trip_pct": 77.7,
+              "extra_dist_m": 1.2,
+              "extra_dist_sec": 0.074,
+              "traffic_delay_sec": 0.067,
+              "trip_loss_sec": 0.141,
+              "mc_win_pct": 2.0,
+              "mc_top2_pct": 6.7,
+              "mc_top3_pct": 12.0,
+              "tactic": "7檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -6917,6 +10091,22 @@
             "margin_lengths": 12.8,
             "tactic_note": "2檔外側多快馬切入防內欄包廂受困"
           },
+          "trip_physics": {
+            "avg_last400": 23.09,
+            "avg_speed_kmh": 62.4,
+            "norm_avg_last400": 23.15,
+            "boxed_in_pct": 32.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 67.3,
+            "extra_dist_m": 0.6,
+            "extra_dist_sec": 0.034,
+            "traffic_delay_sec": 0.118,
+            "trip_loss_sec": 0.152,
+            "mc_win_pct": 0.7,
+            "mc_top2_pct": 2.3,
+            "mc_top3_pct": 4.0,
+            "tactic": "2檔內欄省位待機移出"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 4",
             "pedigree": "父:Hello Youmzain｜母:Waterfalls｜外祖父:More Than Ready",
@@ -6932,7 +10122,23 @@
             "trials": [
               "2026-10-27 沙田 全天候 第1組 (潘明輝) 1200M 喜慶寶 24.7 23.1 24.0 (1.11.82) 配備:",
               "2026-10-13 沙田 草地 第2組 (潘明輝) 1000M 風耀奪標 13.8 21.3 22.8 (0.57.93) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.09,
+              "avg_speed_kmh": 62.4,
+              "norm_avg_last400": 23.15,
+              "boxed_in_pct": 32.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 67.3,
+              "extra_dist_m": 0.6,
+              "extra_dist_sec": 0.034,
+              "traffic_delay_sec": 0.118,
+              "trip_loss_sec": 0.152,
+              "mc_win_pct": 0.7,
+              "mc_top2_pct": 2.3,
+              "mc_top3_pct": 4.0,
+              "tactic": "2檔內欄省位待機移出"
+            }
           }
         },
         {
@@ -6975,6 +10181,22 @@
             "margin_lengths": 5.0,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.56,
+            "avg_speed_kmh": 61.1,
+            "norm_avg_last400": 23.57,
+            "boxed_in_pct": 2.3,
+            "wide_trip_pct": 7.7,
+            "clean_trip_pct": 90.0,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.075,
+            "traffic_delay_sec": 0.013,
+            "trip_loss_sec": 0.088,
+            "mc_win_pct": 2.7,
+            "mc_top2_pct": 7.0,
+            "mc_top3_pct": 14.3,
+            "tactic": "6檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:King's Legacy｜母:Light Mover｜外祖父:Northern Meteor",
@@ -6992,7 +10214,23 @@
             "trials": [
               "2026-12-15 沙田 草地 第5組 (蔡明紹) 800M 北地烈馬 24.2 22.0 (0.46.23) 配備:",
               "2026-11-06 從化 草地 第1組 (蔡明紹) 1000M 四季花開 13.9 21.1 22.6 (0.57.61) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.56,
+              "avg_speed_kmh": 61.1,
+              "norm_avg_last400": 23.57,
+              "boxed_in_pct": 2.3,
+              "wide_trip_pct": 7.7,
+              "clean_trip_pct": 90.0,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.075,
+              "traffic_delay_sec": 0.013,
+              "trip_loss_sec": 0.088,
+              "mc_win_pct": 2.7,
+              "mc_top2_pct": 7.0,
+              "mc_top3_pct": 14.3,
+              "tactic": "6檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -7035,6 +10273,22 @@
             "margin_lengths": 12.2,
             "tactic_note": "4檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 22.82,
+            "avg_speed_kmh": 63.1,
+            "norm_avg_last400": 22.79,
+            "boxed_in_pct": 13.3,
+            "wide_trip_pct": 2.3,
+            "clean_trip_pct": 84.4,
+            "extra_dist_m": 1.2,
+            "extra_dist_sec": 0.07,
+            "traffic_delay_sec": 0.056,
+            "trip_loss_sec": 0.126,
+            "mc_win_pct": 4.0,
+            "mc_top2_pct": 10.7,
+            "mc_top3_pct": 22.7,
+            "tactic": "4檔外受封改借內欄楔位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Brazen Beau｜母:Dixiana｜外祖父:Street Boss",
@@ -7047,7 +10301,23 @@
             "trials": [
               "2026-12-15 沙田 全天候 第8組 (潘明輝) 1200M 東來欣賞 24.7 22.7 22.7 (1.10.19) 配備:",
               "2026-11-23 從化 草地 第2組 (潘明輝) 1000M 伯樂之星 13.6 21.6 22.7 (0.57.95) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.82,
+              "avg_speed_kmh": 63.1,
+              "norm_avg_last400": 22.79,
+              "boxed_in_pct": 13.3,
+              "wide_trip_pct": 2.3,
+              "clean_trip_pct": 84.4,
+              "extra_dist_m": 1.2,
+              "extra_dist_sec": 0.07,
+              "traffic_delay_sec": 0.056,
+              "trip_loss_sec": 0.126,
+              "mc_win_pct": 4.0,
+              "mc_top2_pct": 10.7,
+              "mc_top3_pct": 22.7,
+              "tactic": "4檔外受封改借內欄楔位"
+            }
           }
         },
         {
@@ -7090,6 +10360,22 @@
             "margin_lengths": 0.6,
             "tactic_note": "9檔跟隨內側快馬切入二疊遮擋"
           },
+          "trip_physics": {
+            "avg_last400": 23.19,
+            "avg_speed_kmh": 62.1,
+            "norm_avg_last400": 23.25,
+            "boxed_in_pct": 2.0,
+            "wide_trip_pct": 8.0,
+            "clean_trip_pct": 90.0,
+            "extra_dist_m": 1.3,
+            "extra_dist_sec": 0.08,
+            "traffic_delay_sec": 0.014,
+            "trip_loss_sec": 0.094,
+            "mc_win_pct": 15.0,
+            "mc_top2_pct": 30.0,
+            "mc_top3_pct": 42.3,
+            "tactic": "9檔順暢切入前列省位"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 4",
             "pedigree": "父:Exceed And Excel｜母:Dathanna｜外祖父:Dubawi",
@@ -7106,7 +10392,23 @@
             "trials": [
               "2026-10-13 沙田 草地 第2組 (巴度) 1000M 風耀奪標 13.8 21.3 22.8 (0.57.93) 配備:XB",
               "2026-09-21 從化 草地 第2組 (巴度) 1000M 假面勇士 13.9 21.7 22.4 (0.58.09) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.19,
+              "avg_speed_kmh": 62.1,
+              "norm_avg_last400": 23.25,
+              "boxed_in_pct": 2.0,
+              "wide_trip_pct": 8.0,
+              "clean_trip_pct": 90.0,
+              "extra_dist_m": 1.3,
+              "extra_dist_sec": 0.08,
+              "traffic_delay_sec": 0.014,
+              "trip_loss_sec": 0.094,
+              "mc_win_pct": 15.0,
+              "mc_top2_pct": 30.0,
+              "mc_top3_pct": 42.3,
+              "tactic": "9檔順暢切入前列省位"
+            }
           }
         },
         {
@@ -7149,6 +10451,22 @@
             "margin_lengths": 12.4,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 22.82,
+            "avg_speed_kmh": 63.1,
+            "norm_avg_last400": 22.79,
+            "boxed_in_pct": 19.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 81.0,
+            "extra_dist_m": 1.2,
+            "extra_dist_sec": 0.074,
+            "traffic_delay_sec": 0.068,
+            "trip_loss_sec": 0.142,
+            "mc_win_pct": 5.0,
+            "mc_top2_pct": 12.7,
+            "mc_top3_pct": 20.7,
+            "tactic": "8檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Deep Field｜母:Madame Cactus｜外祖父:Cactus Ridge",
@@ -7161,7 +10479,23 @@
             "trials": [
               "2026-11-27 從化 草地 第8組 (沙里扎) 1200M 星辰千帥 24.2 22.5 23.7 (1.10.46) 配備:",
               "2026-11-02 從化 草地 第8組 (田泰安) 1200M 川河煌駒 24.1 22.7 23.2 (1.10.06) 配備:CP"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.82,
+              "avg_speed_kmh": 63.1,
+              "norm_avg_last400": 22.79,
+              "boxed_in_pct": 19.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 81.0,
+              "extra_dist_m": 1.2,
+              "extra_dist_sec": 0.074,
+              "traffic_delay_sec": 0.068,
+              "trip_loss_sec": 0.142,
+              "mc_win_pct": 5.0,
+              "mc_top2_pct": 12.7,
+              "mc_top3_pct": 20.7,
+              "tactic": "8檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -7204,6 +10538,22 @@
             "margin_lengths": 18.5,
             "tactic_note": "11檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 24.92,
+            "avg_speed_kmh": 57.8,
+            "norm_avg_last400": 25.19,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 0.7,
+            "clean_trip_pct": 99.3,
+            "extra_dist_m": 1.0,
+            "extra_dist_sec": 0.059,
+            "traffic_delay_sec": 0.002,
+            "trip_loss_sec": 0.061,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.0,
+            "mc_top3_pct": 0.0,
+            "tactic": "11檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Kingman｜母:Chica Loca｜外祖父:American Post",
@@ -7219,7 +10569,23 @@
             "trials": [
               "2026-10-29 從化 全天候 第7組 (哥拉利) 1050M 五福星 16.5 21.6 23.5 (1.01.67) 配備:",
               "2026-10-15 從化 全天候 第6組 (哥拉利) 1050M 方圓星 16.8 22.1 23.4 (1.02.35) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.92,
+              "avg_speed_kmh": 57.8,
+              "norm_avg_last400": 25.19,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 0.7,
+              "clean_trip_pct": 99.3,
+              "extra_dist_m": 1.0,
+              "extra_dist_sec": 0.059,
+              "traffic_delay_sec": 0.002,
+              "trip_loss_sec": 0.061,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.0,
+              "mc_top3_pct": 0.0,
+              "tactic": "11檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -7262,6 +10628,22 @@
             "margin_lengths": 4.6,
             "tactic_note": "10檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 22.89,
+            "avg_speed_kmh": 62.9,
+            "norm_avg_last400": 22.87,
+            "boxed_in_pct": 1.7,
+            "wide_trip_pct": 49.3,
+            "clean_trip_pct": 49.0,
+            "extra_dist_m": 2.1,
+            "extra_dist_sec": 0.124,
+            "traffic_delay_sec": 0.026,
+            "trip_loss_sec": 0.15,
+            "mc_win_pct": 22.7,
+            "mc_top2_pct": 46.3,
+            "mc_top3_pct": 67.3,
+            "tactic": "10檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Night Of Thunder｜母:Good Vibes｜外祖父:Due Diligence",
@@ -7279,7 +10661,23 @@
             "trials": [
               "2026-09-15 沙田 全天候 第2組 (班德禮) 1200M 丞匡掠影 24.3 22.8 23.0 (1.10.19) 配備:B",
               "2026-08-30 沙田 草地 第2組 (班德禮) 1000M 星月飛雲 13.9 20.9 22.8 (0.57.63) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.89,
+              "avg_speed_kmh": 62.9,
+              "norm_avg_last400": 22.87,
+              "boxed_in_pct": 1.7,
+              "wide_trip_pct": 49.3,
+              "clean_trip_pct": 49.0,
+              "extra_dist_m": 2.1,
+              "extra_dist_sec": 0.124,
+              "traffic_delay_sec": 0.026,
+              "trip_loss_sec": 0.15,
+              "mc_win_pct": 22.7,
+              "mc_top2_pct": 46.3,
+              "mc_top3_pct": 67.3,
+              "tactic": "10檔遮擋順移出外疊望空"
+            }
           }
         }
       ]
@@ -7475,6 +10873,48 @@
         "10-12": 71.0,
         "11-12": 17.0
       },
+      "physics_summary": {
+        "trials": 300,
+        "pace_mix": "偏慢60%/正常30%/偏快10%",
+        "tactical_feedback": "已套用AI戰術修正(步速SLOW)",
+        "dangerous_fav": "",
+        "top_traffic_risks": [
+          "1號喜蓮勇感(塞8%/外42%/蝕0.20s)",
+          "5號幸運派彩(塞30%/外0%/蝕0.11s)"
+        ],
+        "best_clean_trips": [
+          "7號一生好彩(均末22.98s/望空96%)",
+          "2號包裝福星(均末23.16s/望空95%)",
+          "6號時時勇進(均末23.21s/望空87%)"
+        ],
+        "top_ev_pairs": [
+          {
+            "pair": "2-9",
+            "q_odds": 71.0,
+            "mc_q_pct": 6.7,
+            "ev": 3.97
+          },
+          {
+            "pair": "2-12",
+            "q_odds": 19.0,
+            "mc_q_pct": 17.7,
+            "ev": 2.45
+          },
+          {
+            "pair": "2-7",
+            "q_odds": 40.0,
+            "mc_q_pct": 7.3,
+            "ev": 2.21
+          },
+          {
+            "pair": "11-12",
+            "q_odds": 57.0,
+            "mc_q_pct": 4.0,
+            "ev": 1.89
+          }
+        ],
+        "pace_regime": "SLOW"
+      },
       "runners": [
         {
           "no": 1,
@@ -7516,6 +10956,22 @@
             "margin_lengths": 1.0,
             "tactic_note": "9檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.54,
+            "avg_speed_kmh": 61.2,
+            "norm_avg_last400": 23.37,
+            "boxed_in_pct": 7.7,
+            "wide_trip_pct": 41.7,
+            "clean_trip_pct": 50.6,
+            "extra_dist_m": 2.7,
+            "extra_dist_sec": 0.163,
+            "traffic_delay_sec": 0.035,
+            "trip_loss_sec": 0.198,
+            "mc_win_pct": 6.3,
+            "mc_top2_pct": 13.7,
+            "mc_top3_pct": 24.3,
+            "tactic": "9檔內側快馬頂住外疊走多路"
+          },
           "gemini_brief": {
             "age_origin": "愛爾蘭 / 6",
             "pedigree": "父:Sioux Nation｜母:Cynthia Calhoun｜外祖父:Exceed And Excel",
@@ -7533,7 +10989,23 @@
             "trials": [
               "2026-11-27 從化 草地 第5組 (黃智弘) 1600M 喜蓮勇感 26.1 23.4 23.8 23.9 (1.37.25) 配備:B",
               "2026-11-02 從化 草地 第6組 (黃智弘) 1200M 超乎想像 25.7 22.6 21.9 (1.10.24) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.54,
+              "avg_speed_kmh": 61.2,
+              "norm_avg_last400": 23.37,
+              "boxed_in_pct": 7.7,
+              "wide_trip_pct": 41.7,
+              "clean_trip_pct": 50.6,
+              "extra_dist_m": 2.7,
+              "extra_dist_sec": 0.163,
+              "traffic_delay_sec": 0.035,
+              "trip_loss_sec": 0.198,
+              "mc_win_pct": 6.3,
+              "mc_top2_pct": 13.7,
+              "mc_top3_pct": 24.3,
+              "tactic": "9檔內側快馬頂住外疊走多路"
+            }
           }
         },
         {
@@ -7576,6 +11048,22 @@
             "margin_lengths": 0.0,
             "tactic_note": "5檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.16,
+            "avg_speed_kmh": 62.2,
+            "norm_avg_last400": 22.98,
+            "boxed_in_pct": 4.0,
+            "wide_trip_pct": 1.3,
+            "clean_trip_pct": 94.7,
+            "extra_dist_m": 1.9,
+            "extra_dist_sec": 0.116,
+            "traffic_delay_sec": 0.016,
+            "trip_loss_sec": 0.132,
+            "mc_win_pct": 43.7,
+            "mc_top2_pct": 60.0,
+            "mc_top3_pct": 69.7,
+            "tactic": "5檔二疊望空直路發力"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 6",
             "pedigree": "父:Shocking｜母:Out Of The Barn｜外祖父:Sakhee's Secret",
@@ -7593,7 +11081,23 @@
             "trials": [
               "2026-12-08 沙田 全天候 第1組 (班德禮) 1200M 嘉應勇將 24.7 23.4 23.2 (1.11.33) 配備:XB",
               "2026-10-13 沙田 全天候 第8組 (班德禮) 1200M 綠至尊 24.6 23.0 23.0 (1.10.62) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.16,
+              "avg_speed_kmh": 62.2,
+              "norm_avg_last400": 22.98,
+              "boxed_in_pct": 4.0,
+              "wide_trip_pct": 1.3,
+              "clean_trip_pct": 94.7,
+              "extra_dist_m": 1.9,
+              "extra_dist_sec": 0.116,
+              "traffic_delay_sec": 0.016,
+              "trip_loss_sec": 0.132,
+              "mc_win_pct": 43.7,
+              "mc_top2_pct": 60.0,
+              "mc_top3_pct": 69.7,
+              "tactic": "5檔二疊望空直路發力"
+            }
           }
         },
         {
@@ -7636,6 +11140,22 @@
             "margin_lengths": 6.8,
             "tactic_note": "6檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.36,
+            "avg_speed_kmh": 61.7,
+            "norm_avg_last400": 22.96,
+            "boxed_in_pct": 7.7,
+            "wide_trip_pct": 4.0,
+            "clean_trip_pct": 88.3,
+            "extra_dist_m": 1.7,
+            "extra_dist_sec": 0.105,
+            "traffic_delay_sec": 0.039,
+            "trip_loss_sec": 0.144,
+            "mc_win_pct": 1.3,
+            "mc_top2_pct": 5.3,
+            "mc_top3_pct": 11.0,
+            "tactic": "6檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 6",
             "pedigree": "父:Into Mischief｜母:Spirit Of Ecstasy｜外祖父:Congrats",
@@ -7653,7 +11173,23 @@
             "trials": [
               "2026-11-24 沙田 全天候 第1組 (奧璇璧) 1200M 樂勝天下 24.5 23.5 23.4 (1.11.41) 配備:B/XB",
               "2026-09-22 沙田 全天候 第1組 (潘頓) 1200M 數字天文 25.3 23.6 23.0 (1.11.95) 配備:B/XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.36,
+              "avg_speed_kmh": 61.7,
+              "norm_avg_last400": 22.96,
+              "boxed_in_pct": 7.7,
+              "wide_trip_pct": 4.0,
+              "clean_trip_pct": 88.3,
+              "extra_dist_m": 1.7,
+              "extra_dist_sec": 0.105,
+              "traffic_delay_sec": 0.039,
+              "trip_loss_sec": 0.144,
+              "mc_win_pct": 1.3,
+              "mc_top2_pct": 5.3,
+              "mc_top3_pct": 11.0,
+              "tactic": "6檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -7696,6 +11232,22 @@
             "margin_lengths": 1.9,
             "tactic_note": "12檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.72,
+            "avg_speed_kmh": 60.7,
+            "norm_avg_last400": 23.49,
+            "boxed_in_pct": 7.0,
+            "wide_trip_pct": 21.3,
+            "clean_trip_pct": 71.7,
+            "extra_dist_m": 2.1,
+            "extra_dist_sec": 0.128,
+            "traffic_delay_sec": 0.034,
+            "trip_loss_sec": 0.162,
+            "mc_win_pct": 3.7,
+            "mc_top2_pct": 9.7,
+            "mc_top3_pct": 14.3,
+            "tactic": "12檔防前車轉弱受困遲望空"
+          },
           "gemini_brief": {
             "age_origin": "愛爾蘭 / 4",
             "pedigree": "父:Beckford｜母:Young Daisy Miller｜外祖父:Azamour",
@@ -7713,7 +11265,23 @@
             "trials": [
               "2026-12-01 沙田 全天候 第1組 (何澤堯) 1200M 喜慶寶 24.2 22.0 23.3 (1.09.55) 配備:",
               "2026-10-30 沙田 全天候 第1組 (何澤堯) 1200M 葳莉非凡 24.2 22.0 22.9 (1.09.18) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.72,
+              "avg_speed_kmh": 60.7,
+              "norm_avg_last400": 23.49,
+              "boxed_in_pct": 7.0,
+              "wide_trip_pct": 21.3,
+              "clean_trip_pct": 71.7,
+              "extra_dist_m": 2.1,
+              "extra_dist_sec": 0.128,
+              "traffic_delay_sec": 0.034,
+              "trip_loss_sec": 0.162,
+              "mc_win_pct": 3.7,
+              "mc_top2_pct": 9.7,
+              "mc_top3_pct": 14.3,
+              "tactic": "12檔防前車轉弱受困遲望空"
+            }
           }
         },
         {
@@ -7756,6 +11324,22 @@
             "margin_lengths": 5.8,
             "tactic_note": "1檔內欄省位易移出望空"
           },
+          "trip_physics": {
+            "avg_last400": 23.38,
+            "avg_speed_kmh": 61.6,
+            "norm_avg_last400": 23.14,
+            "boxed_in_pct": 29.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 70.3,
+            "extra_dist_m": 0.4,
+            "extra_dist_sec": 0.026,
+            "traffic_delay_sec": 0.082,
+            "trip_loss_sec": 0.108,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 0.3,
+            "mc_top3_pct": 1.0,
+            "tactic": "1檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 5",
             "pedigree": "父:Showtime｜母:Smurf Cody｜外祖父:Animal Kingdom",
@@ -7773,7 +11357,23 @@
             "trials": [
               "2026-09-08 沙田 全天候 第2組 (巴度) 1200M 巴基之勝 25.1 23.0 23.1 (1.11.27) 配備:",
               "2026-04-14 沙田 草地 第8組 (奧爾民) 1600M 數字天文 25.4 22.7 24.7 23.3 (1.36.10) 配備:B"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.38,
+              "avg_speed_kmh": 61.6,
+              "norm_avg_last400": 23.14,
+              "boxed_in_pct": 29.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 70.3,
+              "extra_dist_m": 0.4,
+              "extra_dist_sec": 0.026,
+              "traffic_delay_sec": 0.082,
+              "trip_loss_sec": 0.108,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 0.3,
+              "mc_top3_pct": 1.0,
+              "tactic": "1檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -7816,6 +11416,22 @@
             "margin_lengths": 6.4,
             "tactic_note": "2檔內欄省位易移出望空"
           },
+          "trip_physics": {
+            "avg_last400": 23.21,
+            "avg_speed_kmh": 62.0,
+            "norm_avg_last400": 23.18,
+            "boxed_in_pct": 12.7,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 87.3,
+            "extra_dist_m": 0.4,
+            "extra_dist_sec": 0.025,
+            "traffic_delay_sec": 0.033,
+            "trip_loss_sec": 0.058,
+            "mc_win_pct": 0.0,
+            "mc_top2_pct": 2.3,
+            "mc_top3_pct": 5.7,
+            "tactic": "2檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "愛爾蘭 / 3",
             "pedigree": "父:Zarak｜母:Dolianova｜外祖父:Rock Of Gibraltar",
@@ -7828,7 +11444,23 @@
             "trials": [
               "2026-12-15 沙田 草地 第7組 (艾兆禮) 1600M 良駒好友 25.2 23.5 25.5 24.2 (1.38.45) 配備:",
               "2026-11-24 沙田 全天候 第1組 (艾兆禮) 1200M 樂勝天下 24.5 23.5 23.4 (1.11.41) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.21,
+              "avg_speed_kmh": 62.0,
+              "norm_avg_last400": 23.18,
+              "boxed_in_pct": 12.7,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 87.3,
+              "extra_dist_m": 0.4,
+              "extra_dist_sec": 0.025,
+              "traffic_delay_sec": 0.033,
+              "trip_loss_sec": 0.058,
+              "mc_win_pct": 0.0,
+              "mc_top2_pct": 2.3,
+              "mc_top3_pct": 5.7,
+              "tactic": "2檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -7871,6 +11503,22 @@
             "margin_lengths": 6.2,
             "tactic_note": "4檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 22.98,
+            "avg_speed_kmh": 62.7,
+            "norm_avg_last400": 22.84,
+            "boxed_in_pct": 2.7,
+            "wide_trip_pct": 1.7,
+            "clean_trip_pct": 95.6,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.105,
+            "traffic_delay_sec": 0.05,
+            "trip_loss_sec": 0.155,
+            "mc_win_pct": 6.0,
+            "mc_top2_pct": 15.0,
+            "mc_top3_pct": 28.3,
+            "tactic": "4檔外受封改借內欄楔位"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Press Statement｜母:Giovanna Bella｜外祖父:Iffraaj",
@@ -7888,7 +11536,23 @@
             "trials": [
               "2026-11-27 從化 草地 第5組 (周俊樂) 1600M 喜蓮勇感 26.1 23.4 23.8 23.9 (1.37.25) 配備:XB",
               "2026-08-24 從化 草地 第6組 (周俊樂) 1200M 做好自己 25.8 23.3 23.3 (1.12.46) 配備:XB"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 22.98,
+              "avg_speed_kmh": 62.7,
+              "norm_avg_last400": 22.84,
+              "boxed_in_pct": 2.7,
+              "wide_trip_pct": 1.7,
+              "clean_trip_pct": 95.6,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.105,
+              "traffic_delay_sec": 0.05,
+              "trip_loss_sec": 0.155,
+              "mc_win_pct": 6.0,
+              "mc_top2_pct": 15.0,
+              "mc_top3_pct": 28.3,
+              "tactic": "4檔外受封改借內欄楔位"
+            }
           }
         },
         {
@@ -7931,6 +11595,22 @@
             "margin_lengths": 6.6,
             "tactic_note": "8檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.33,
+            "avg_speed_kmh": 61.7,
+            "norm_avg_last400": 23.24,
+            "boxed_in_pct": 6.7,
+            "wide_trip_pct": 6.3,
+            "clean_trip_pct": 87.0,
+            "extra_dist_m": 1.6,
+            "extra_dist_sec": 0.096,
+            "traffic_delay_sec": 0.026,
+            "trip_loss_sec": 0.122,
+            "mc_win_pct": 1.3,
+            "mc_top2_pct": 7.0,
+            "mc_top3_pct": 12.7,
+            "tactic": "8檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "澳洲 / 6",
             "pedigree": "父:Starcraft｜母:Rezyana｜外祖父:Redoute's Choice",
@@ -7948,7 +11628,23 @@
             "trials": [
               "2026-11-19 從化 全天候 第1組 (沙里扎) 1200M 重新出發 24.9 22.2 22.9 (1.10.03) 配備:",
               "2026-10-29 從化 全天候 第1組 (祖利曼) 1200M 駿步騰飛 27.8 23.7 22.1 (1.13.65) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.33,
+              "avg_speed_kmh": 61.7,
+              "norm_avg_last400": 23.24,
+              "boxed_in_pct": 6.7,
+              "wide_trip_pct": 6.3,
+              "clean_trip_pct": 87.0,
+              "extra_dist_m": 1.6,
+              "extra_dist_sec": 0.096,
+              "traffic_delay_sec": 0.026,
+              "trip_loss_sec": 0.122,
+              "mc_win_pct": 1.3,
+              "mc_top2_pct": 7.0,
+              "mc_top3_pct": 12.7,
+              "tactic": "8檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -7991,6 +11687,22 @@
             "margin_lengths": 2.9,
             "tactic_note": "7檔二疊有遮擋移出衝刺"
           },
+          "trip_physics": {
+            "avg_last400": 23.24,
+            "avg_speed_kmh": 62.0,
+            "norm_avg_last400": 23.4,
+            "boxed_in_pct": 12.0,
+            "wide_trip_pct": 2.7,
+            "clean_trip_pct": 85.3,
+            "extra_dist_m": 1.6,
+            "extra_dist_sec": 0.098,
+            "traffic_delay_sec": 0.053,
+            "trip_loss_sec": 0.151,
+            "mc_win_pct": 3.7,
+            "mc_top2_pct": 13.0,
+            "mc_top3_pct": 20.7,
+            "tactic": "7檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 5",
             "pedigree": "父:Derryn｜母:Magic Tryst｜外祖父:Magic Ring",
@@ -8008,7 +11720,23 @@
             "trials": [
               "2026-09-11 沙田 全天候 第1組 (巴度) 1200M 祝願 23.7 21.8 23.8 (1.09.37) 配備:",
               "2026-03-30 從化 草地 第3組 (陳嘉熙) 800M 王者天下 24.3 23.1 (0.47.45) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.24,
+              "avg_speed_kmh": 62.0,
+              "norm_avg_last400": 23.4,
+              "boxed_in_pct": 12.0,
+              "wide_trip_pct": 2.7,
+              "clean_trip_pct": 85.3,
+              "extra_dist_m": 1.6,
+              "extra_dist_sec": 0.098,
+              "traffic_delay_sec": 0.053,
+              "trip_loss_sec": 0.151,
+              "mc_win_pct": 3.7,
+              "mc_top2_pct": 13.0,
+              "mc_top3_pct": 20.7,
+              "tactic": "7檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -8051,6 +11779,22 @@
             "margin_lengths": 6.0,
             "tactic_note": "10檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.32,
+            "avg_speed_kmh": 61.7,
+            "norm_avg_last400": 23.14,
+            "boxed_in_pct": 1.3,
+            "wide_trip_pct": 1.0,
+            "clean_trip_pct": 97.7,
+            "extra_dist_m": 1.8,
+            "extra_dist_sec": 0.106,
+            "traffic_delay_sec": 0.044,
+            "trip_loss_sec": 0.15,
+            "mc_win_pct": 6.3,
+            "mc_top2_pct": 16.0,
+            "mc_top3_pct": 27.0,
+            "tactic": "10檔遮擋順移出外疊望空"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 4",
             "pedigree": "父:Ghaiyyath｜母:Sailing｜外祖父:Lope de Vega",
@@ -8068,7 +11812,23 @@
             "trials": [
               "2026-11-27 從化 草地 第5組 (楊明綸) 1600M 喜蓮勇感 26.1 23.4 23.8 23.9 (1.37.25) 配備:H",
               "2026-11-06 從化 草地 第4組 (楊明綸) 1600M 皇者威楓 25.3 24.5 25.0 23.2 (1.38.02) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.32,
+              "avg_speed_kmh": 61.7,
+              "norm_avg_last400": 23.14,
+              "boxed_in_pct": 1.3,
+              "wide_trip_pct": 1.0,
+              "clean_trip_pct": 97.7,
+              "extra_dist_m": 1.8,
+              "extra_dist_sec": 0.106,
+              "traffic_delay_sec": 0.044,
+              "trip_loss_sec": 0.15,
+              "mc_win_pct": 6.3,
+              "mc_top2_pct": 16.0,
+              "mc_top3_pct": 27.0,
+              "tactic": "10檔遮擋順移出外疊望空"
+            }
           }
         },
         {
@@ -8111,6 +11871,22 @@
             "margin_lengths": 3.1,
             "tactic_note": "11檔順勢切入二疊避擠移出強衝"
           },
+          "trip_physics": {
+            "avg_last400": 23.11,
+            "avg_speed_kmh": 62.3,
+            "norm_avg_last400": 23.16,
+            "boxed_in_pct": 15.0,
+            "wide_trip_pct": 30.0,
+            "clean_trip_pct": 55.0,
+            "extra_dist_m": 2.4,
+            "extra_dist_sec": 0.145,
+            "traffic_delay_sec": 0.063,
+            "trip_loss_sec": 0.208,
+            "mc_win_pct": 7.7,
+            "mc_top2_pct": 19.0,
+            "mc_top3_pct": 36.3,
+            "tactic": "11檔有遮擋順跟移出衝刺"
+          },
           "gemini_brief": {
             "age_origin": "英國 / 4",
             "pedigree": "父:Zoustar｜母:Sassy Dresser｜外祖父:Kingman",
@@ -8128,7 +11904,23 @@
             "trials": [
               "2026-12-10 從化 全天候 第1組 (祖利曼) 1200M 至尊瑰寶 26.0 23.1 23.1 (1.12.29) 配備:",
               "2026-09-18 從化 草地 第5組 (梁家俊) 1200M 超輕鬆 24.8 23.0 22.9 (1.10.75) 配備:"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 23.11,
+              "avg_speed_kmh": 62.3,
+              "norm_avg_last400": 23.16,
+              "boxed_in_pct": 15.0,
+              "wide_trip_pct": 30.0,
+              "clean_trip_pct": 55.0,
+              "extra_dist_m": 2.4,
+              "extra_dist_sec": 0.145,
+              "traffic_delay_sec": 0.063,
+              "trip_loss_sec": 0.208,
+              "mc_win_pct": 7.7,
+              "mc_top2_pct": 19.0,
+              "mc_top3_pct": 36.3,
+              "tactic": "11檔有遮擋順跟移出衝刺"
+            }
           }
         },
         {
@@ -8171,6 +11963,22 @@
             "margin_lengths": 2.4,
             "tactic_note": "3檔順放守好位"
           },
+          "trip_physics": {
+            "avg_last400": 24.04,
+            "avg_speed_kmh": 59.9,
+            "norm_avg_last400": 23.81,
+            "boxed_in_pct": 0.0,
+            "wide_trip_pct": 0.0,
+            "clean_trip_pct": 100.0,
+            "extra_dist_m": 0.3,
+            "extra_dist_sec": 0.015,
+            "traffic_delay_sec": 0.0,
+            "trip_loss_sec": 0.015,
+            "mc_win_pct": 20.0,
+            "mc_top2_pct": 38.7,
+            "mc_top3_pct": 49.0,
+            "tactic": "3檔順放守好位"
+          },
           "gemini_brief": {
             "age_origin": "紐西蘭 / 6",
             "pedigree": "父:Sacred Falls｜母:Lamplighter｜外祖父:Fastnet Rock",
@@ -8188,7 +11996,23 @@
             "trials": [
               "2026-09-28 從化 草地 第7組 (金誠剛) 1200M 相映紅 24.3 22.0 23.6 (1.09.98) 配備:",
               "2026-09-18 從化 草地 第6組 (袁幸堯) 1200M 神衝萬里 25.8 22.6 23.1 (1.11.53) 配備:V"
-            ]
+            ],
+            "trip_physics": {
+              "avg_last400": 24.04,
+              "avg_speed_kmh": 59.9,
+              "norm_avg_last400": 23.81,
+              "boxed_in_pct": 0.0,
+              "wide_trip_pct": 0.0,
+              "clean_trip_pct": 100.0,
+              "extra_dist_m": 0.3,
+              "extra_dist_sec": 0.015,
+              "traffic_delay_sec": 0.0,
+              "trip_loss_sec": 0.015,
+              "mc_win_pct": 20.0,
+              "mc_top2_pct": 38.7,
+              "mc_top3_pct": 49.0,
+              "tactic": "3檔順放守好位"
+            }
           }
         }
       ]
