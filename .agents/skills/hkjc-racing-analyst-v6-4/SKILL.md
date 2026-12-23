@@ -70,6 +70,9 @@ description: >-
    - `T_total = (400m馬位 × 0.16s) + 調整後末400秒 + Lane_Tax + Traffic_Delay`
    - 僅在實測風速 `>= 25 km/h`（或陣風 `>= 40 km/h`）逆風且無遮擋時加計 `Wind_Adj`。
    - 由 Softmax 與市場先驗校準輸出全場總和嚴格等於 `100%` 的 `Q:AI勝率排名明細`，且名次與 `R:最後400米走位推演` 衝線名次完全一致。
+4. **2D 互斥走位模擬 × 300 次蒙地卡羅 × Gemini 戰術回饋雙核**：
+   - `hkjc_quant.py` 內建互斥 2D 佔位網格（縱向馬位 band × 橫向第 1–4 疊）、彎道曲率與移欄斜切走多路稅、「前車減速牆 × 外側平排封鎖」塞車模型，以及確定性 300 次多步速蒙地卡羅模擬，直接輸出每駒 `均末400s / 塞車風險% / 外疊率% / 望空率% / 蝕秒 / MC勝・前二・前三%` 與 `MC×Harv EV`、高危熱門提示。
+   - 推演 JSON 可選填 `pace_override`（`FAST`/`NORMAL`/`SLOW`）與 `tactical_overrides`（`early_shift`、`style_override`、`pref_lane`、`finish_adj`、`note`），寫入雲端時會自動回饋入物理引擎重算 2D 走位與蒙地卡羅機率。
 
 ---
 

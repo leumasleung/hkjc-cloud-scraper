@@ -11,9 +11,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
+import random
 import re
-from statistics import median
+from statistics import median, stdev
 from typing import Any
 
 VALID_CLAIMS = {2, 3, 5, 7, 10}
@@ -617,6 +619,746 @@ def parse_wind_environment(weather_row: dict, venue_type: str) -> dict:
     }
 
 
+def compute_last400_profile(
+    r_runs: list[dict],
+    trials: list[dict],
+    card: dict,
+    prof: dict,
+    std_lookup: dict[tuple[str, int, str], dict],
+    venue_type: str,
+    dist: int,
+    r_class: str,
+    std_400: float,
+) -> dict:
+    """統計馬匹近仗尾400m平均秒數、平均速度(km/h)、步速標準化均速／峰值與波動度(std)。"""
+    raw_samples: list[float] = []
+    norm_samples: list[float] = []
+    best_time_ref = "未有同程完賽紀錄"
+
+    for run in (r_runs or [])[:8]:
+        l400 = safe_float(run.get("末400秒數"))
+        fsec = safe_float(run.get("完賽秒數"))
+        r_dist = safe_int(run.get("途程"), 0)
+        r_trk_type = (
+            "ST_AWT"
+            if is_awt_track(run.get("馬場跑道", ""))
+            else ("HV_TURF" if is_hv_track(run.get("馬場跑道", "")) else "ST_TURF")
+        )
+        r_cls = str(run.get("班次", r_class)).strip()
+        if (
+            r_dist == dist
+            and r_trk_type == venue_type
+            and run.get("完成時間")
+            and best_time_ref.startswith("未有")
+        ):
+            best_time_ref = f"{run.get('完成時間')} ({run.get('掛牌', '好')}/*{run.get('場次', '')}場)"
+
+        if l400 and 20.5 <= l400 <= 26.8:
+            raw_samples.append(l400)
+            run_std_sec, run_std_400 = resolve_race_standard(
+                std_lookup, r_trk_type, r_dist or dist, r_cls
+            )
+            scaled_400 = std_400 + (l400 - run_std_400)
+            if fsec and run_std_sec and "好" in str(run.get("掛牌", "")):
+                slow_excess = fsec - run_std_sec
+                if slow_excess > 0.65:
+                    scaled_400 += min(0.35, (slow_excess - 0.65) * 0.22)
+            rank_400 = safe_int(run.get("同場末400排名"), 6) or 6
+            if rank_400 <= 2:
+                scaled_400 -= 0.06
+            norm_samples.append(scaled_400)
+
+    is_unraced = len(r_runs or []) == 0
+    if norm_samples:
+        raw_avg = sum(raw_samples) / len(raw_samples)
+        norm_avg = sum(norm_samples) / len(norm_samples)
+        norm_best = min(norm_samples)
+        base_last400 = (
+            norm_avg * 0.55 + norm_best * 0.45
+            if len(norm_samples) >= 2
+            else norm_avg
+        )
+        if len(norm_samples) >= 2:
+            raw_std = stdev(norm_samples)
+            last400_std = max(0.18, min(0.55, raw_std))
+        else:
+            last400_std = 0.36
+    else:
+        trial_bonus = (
+            -0.12
+            if (len(trials or []) >= 2 and card.get("騎師親試") == "是")
+            else 0.06
+        )
+        imp_bonus = -0.06 if prof.get("進口類別(PP/PPG)") == "PP" else 0.04
+        raw_avg = std_400 + 0.15
+        norm_avg = std_400 + 0.12 + trial_bonus + imp_bonus
+        norm_best = norm_avg
+        base_last400 = norm_avg
+        last400_std = 0.45 if is_unraced else 0.36
+
+    raw_avg_round = round(raw_avg, 2)
+    avg_speed_kmh = round((400.0 / max(18.0, raw_avg)) * 3.6, 1)
+
+    return {
+        "sample_count": len(norm_samples),
+        "raw_avg_last400": raw_avg_round,
+        "avg_speed_kmh": avg_speed_kmh,
+        "norm_avg_last400": round(norm_avg, 2),
+        "norm_best_last400": round(norm_best, 2),
+        "base_last400": round(base_last400, 3),
+        "last400_std": round(last400_std, 3),
+        "best_time_ref": best_time_ref,
+    }
+
+
+VALID_STYLES = {"領放", "跟前", "居中", "後追"}
+
+
+def normalize_tactical_overrides(
+    raw_overrides: dict | None,
+    valid_hnos: set[str] | None = None,
+) -> dict:
+    """正規化並安全限幅 Gemini 戰術回饋（pace_override + tactical_overrides），向下相容 list / dict 格式。"""
+    empty = {"pace_override": "", "by_hno": {}, "active": False}
+    if not isinstance(raw_overrides, dict):
+        return empty
+
+    raw_pace = str(raw_overrides.get("pace_override") or "").strip()
+    pace_upper = raw_pace.upper()
+    pace_override = ""
+    if pace_upper in ("FAST", "NORMAL", "SLOW"):
+        pace_override = pace_upper
+    elif any(k in raw_pace for k in ("偏快", "快步速", "互燒", "消耗")):
+        pace_override = "FAST"
+    elif any(k in raw_pace for k in ("偏慢", "慢步速", "慢放", "拉鋸")):
+        pace_override = "SLOW"
+    elif any(k in raw_pace for k in ("正常", "均衡")):
+        pace_override = "NORMAL"
+
+    raw_items = raw_overrides.get("tactical_overrides")
+    entries: list[tuple[str, dict]] = []
+    if isinstance(raw_items, list):
+        for item in raw_items:
+            if isinstance(item, dict):
+                h_raw = item.get("no") if item.get("no") is not None else item.get("horse_no")
+                h_num = safe_int(re.sub(r"[^\d]", "", str(h_raw or "")), None)
+                if h_num:
+                    entries.append((str(h_num), item))
+    elif isinstance(raw_items, dict):
+        for k, v in raw_items.items():
+            if isinstance(v, dict):
+                h_num = safe_int(re.sub(r"[^\d]", "", str(k or "")), None)
+                if h_num:
+                    entries.append((str(h_num), v))
+
+    by_hno: dict[str, dict] = {}
+    for hno, spec in entries:
+        if valid_hnos is not None and hno not in valid_hnos:
+            continue
+        early_raw = safe_float(spec.get("early_shift"), 0.0)
+        early_shift = round(max(-3.5, min(3.5, early_raw if early_raw is not None else 0.0)), 2)
+
+        st_raw = str(spec.get("style_override") or "").strip()
+        style_ov = st_raw if st_raw in VALID_STYLES else ""
+
+        pref_raw = spec.get("pref_lane")
+        pref_lane = None
+        if pref_raw is not None and str(pref_raw).strip() != "":
+            p_int = safe_int(round(safe_float(pref_raw, 0.0) or 0.0), None)
+            if p_int and p_int > 0:
+                pref_lane = max(1, min(4, int(p_int)))
+
+        fin_raw = safe_float(spec.get("finish_adj"), 0.0)
+        finish_adj = round(max(-0.35, min(0.35, fin_raw if fin_raw is not None else 0.0)), 3)
+
+        note = str(spec.get("note") or "").replace("||", " ").replace(":", "").strip()[:20]
+
+        if early_shift != 0.0 or style_ov or pref_lane is not None or finish_adj != 0.0 or note:
+            by_hno[hno] = {
+                "early_shift": early_shift,
+                "style_override": style_ov,
+                "pref_lane": pref_lane,
+                "finish_adj": finish_adj,
+                "note": note,
+            }
+
+    return {
+        "pace_override": pace_override,
+        "by_hno": by_hno,
+        "active": bool(pace_override or by_hno),
+    }
+
+
+def infer_tactical_overrides_from_ai_row(
+    a_row: dict | None,
+    r_cards: list[dict] | None = None,
+) -> dict | None:
+    """免改 Google Sheets 欄位：從已寫入之 AI 場次列自動反推步速與（旗艦鎖定場之）理想疊數。"""
+    if not isinstance(a_row, dict) or not a_row:
+        return None
+
+    pace_txt = str(a_row.get("步速預判標籤") or "").strip()
+    pace_ov = ""
+    if any(k in pace_txt for k in ("偏快", "快步速", "互燒", "消耗")):
+        pace_ov = "FAST"
+    elif any(k in pace_txt for k in ("偏慢", "慢步速", "慢放", "拉鋸")):
+        pace_ov = "SLOW"
+    elif any(k in pace_txt for k in ("正常", "均衡")):
+        pace_ov = "NORMAL"
+
+    is_flagship = (
+        "gemini旗艦" in str(a_row.get("判定標籤") or "").lower()
+        or "【gemini旗艦鎖定】" in str(a_row.get("觸發劇本") or "").lower()
+    )
+
+    is_st_1000 = False
+    if r_cards:
+        c0 = r_cards[0]
+        dist = safe_int(c0.get("途程"), 0) or 0
+        trk = str(c0.get("馬場欄位") or "")
+        is_st_1000 = (not is_awt_track(trk)) and (not is_hv_track(trk)) and dist == 1000
+
+    inferred_list: list[dict] = []
+    raw_r = str(a_row.get("最後400米走位推演") or "").strip()
+    if is_flagship and raw_r and not is_st_1000:
+        for ch in raw_r.replace("\n", "||").split("||"):
+            parts = [p.strip() for p in ch.split(":", 7)]
+            if len(parts) >= 3:
+                h_num = safe_int(re.sub(r"[^\d]", "", parts[0]), None)
+                l400 = safe_float(parts[2], None)
+                if h_num and l400 is not None and 0.8 <= l400 <= 5.0:
+                    inferred_list.append({
+                        "no": int(h_num),
+                        "pref_lane": max(1, min(4, int(round(l400)))),
+                    })
+
+    if not pace_ov and not inferred_list:
+        return None
+    return {
+        "pace_override": pace_ov,
+        "tactical_overrides": inferred_list,
+    }
+
+
+def build_2d_positional_grid(
+    runners_state: list[dict],
+    geom: dict,
+    dist: int,
+    pace_regime: str,
+    early_jitters: dict[str, float] | None = None,
+    pref_lane_overrides: dict[str, int] | None = None,
+) -> dict[str, dict]:
+    """建構全場互斥 2D 佔位網格 (縱向馬位 band × 橫向疊數 lane 1..4) 並偵測前車與封鎖鄰馬。"""
+    venue_type = geom["venue_type"]
+    is_st_1000 = venue_type == "ST_TURF" and dist == 1000
+    spread = 0.68 if pace_regime == "FAST" else (0.52 if pace_regime == "SLOW" else 0.60)
+
+    eff_turn_map: dict[str, float] = {}
+    for rs in runners_state:
+        hno = rs["hno"]
+        jit = early_jitters.get(hno, 0.0) if early_jitters else 0.0
+        eff_turn_map[hno] = (
+            rs["avg_turn_pos"] * 0.65
+            + rs["avg_early_pos"] * 0.35
+            + rs["slow_gate_freq"] * 1.4
+            + jit
+        )
+
+    ordered = sorted(
+        runners_state,
+        key=lambda rs: (
+            eff_turn_map[rs["hno"]],
+            -rs["draw"] if is_st_1000 else rs["draw"],
+            int(rs["hno"]) if str(rs["hno"]).isdigit() else 99,
+        ),
+    )
+
+    occupied: dict[tuple[int, int], str] = {}
+    placed: dict[str, dict] = {}
+
+    for p_idx, rs in enumerate(ordered):
+        hno = rs["hno"]
+        d = rs["draw"]
+        st_name = rs["style"]
+        my_eff = eff_turn_map[hno]
+        pos_400m = round(p_idx * spread, 2)
+        band_idx = int(round(pos_400m / 1.15))
+
+        inner_faster_cnt = sum(
+            1
+            for x in ordered
+            if x["hno"] != hno
+            and x["draw"] < d
+            and x["style"] in ("領放", "跟前")
+            and eff_turn_map[x["hno"]] <= my_eff + 0.65
+        )
+        outer_faster_cnt = sum(
+            1
+            for x in ordered
+            if x["hno"] != hno
+            and x["draw"] > d
+            and x["style"] in ("領放", "跟前")
+            and eff_turn_map[x["hno"]] < my_eff - 0.50
+        )
+
+        if is_st_1000:
+            if d >= 10:
+                lane = 6.5
+            elif d >= 6:
+                lane = 4.6 + (d - 6) * 0.32
+            else:
+                lane = 2.0 + (d - 1) * 0.35
+            # 直路避免完全重疊
+            lane_slot = int(round(lane))
+            while (band_idx, lane_slot) in occupied and lane_slot < 7:
+                lane += 0.6
+                lane_slot = int(round(lane))
+            if (band_idx, lane_slot) in occupied:
+                lane = max(1.6, lane - 0.6)
+                lane_slot = int(round(lane))
+            assigned_lane = float(round(lane, 2))
+            occupied[(band_idx, lane_slot)] = hno
+        else:
+            long_run_to_turn = dist in (1400, 1600) or (venue_type == "HV_TURF" and dist == 1800)
+            if pref_lane_overrides and hno in pref_lane_overrides:
+                pref = max(1, min(4, int(pref_lane_overrides[hno])))
+            elif p_idx == 0 or (st_name == "領放" and inner_faster_cnt == 0):
+                pref = 1
+            elif st_name in ("領放", "跟前"):
+                if inner_faster_cnt == 0:
+                    pref = 1
+                elif inner_faster_cnt == 1:
+                    pref = 2
+                else:
+                    pref = 2 if long_run_to_turn else 3
+                if venue_type == "ST_AWT" and d >= 6 and pref == 1 and inner_faster_cnt >= 1:
+                    pref = 2
+            else:
+                if d <= 3:
+                    pref = 1
+                elif d <= 8:
+                    pref = 2
+                else:
+                    pref = 2 if p_idx >= 5 else 3
+                if venue_type == "ST_AWT" and d >= 6 and pref == 1:
+                    pref = 2
+
+            assigned_slot = None
+            if (band_idx, pref) not in occupied:
+                assigned_slot = pref
+            else:
+                # 優先向右/外尋找空位，若屬居中/後追原定3疊亦嘗試向內切入遮擋
+                if pref >= 3 and st_name in ("居中", "後追") and (band_idx, pref - 1) not in occupied:
+                    assigned_slot = pref - 1
+                else:
+                    for cand in range(pref + 1, 5):
+                        if (band_idx, cand) not in occupied:
+                            assigned_slot = cand
+                            break
+                    if assigned_slot is None:
+                        for cand in range(pref - 1, 0, -1):
+                            if (band_idx, cand) not in occupied:
+                                assigned_slot = cand
+                                break
+                if assigned_slot is None:
+                    assigned_slot = min(4, pref)
+
+            occupied[(band_idx, assigned_slot)] = hno
+            assigned_lane = float(assigned_slot)
+
+        placed[hno] = {
+            "hno": hno,
+            "p_idx": p_idx,
+            "band_idx": band_idx,
+            "pos_400m": pos_400m,
+            "lane_400": assigned_lane,
+            "lane_slot": int(round(assigned_lane)),
+            "inner_faster_cnt": inner_faster_cnt,
+            "outer_faster_cnt": outer_faster_cnt,
+        }
+
+    # 結構化鄰馬偵測：正前車、遮擋、外側封鎖、內側受阻
+    all_nodes = list(placed.values())
+    for node in all_nodes:
+        hno = node["hno"]
+        pos_i = node["pos_400m"]
+        lane_i = node["lane_400"]
+
+        ahead_cands = []
+        cover_found = False
+        outer_blocker = None
+        inner_blocker = None
+
+        for other in all_nodes:
+            if other["hno"] == hno:
+                continue
+            gap = pos_i - other["pos_400m"]  # > 0 代表 other 在前面
+            dlane = other["lane_400"] - lane_i  # > 0 代表 other 在外側
+
+            if 0.25 <= gap <= 2.60 and abs(dlane) <= 0.45:
+                ahead_cands.append((gap, other["hno"]))
+            if node["p_idx"] > 0 and 0.35 <= gap <= 3.20 and abs(dlane) <= 0.65:
+                cover_found = True
+
+            # 外側或內側平排封鎖檢查（other 相對自身在 -1.0 至 +1.6 馬位區間）
+            long_diff = other["pos_400m"] - pos_i
+            if -1.0 <= long_diff <= 1.6:
+                if 0.55 <= dlane <= 1.45 and outer_blocker is None:
+                    outer_blocker = other["hno"]
+                if -1.45 <= dlane <= -0.55 and inner_blocker is None:
+                    inner_blocker = other["hno"]
+
+        if ahead_cands:
+            ahead_cands.sort(key=lambda x: x[0])
+            ahead_gap, horse_ahead_hno = ahead_cands[0]
+        else:
+            ahead_gap, horse_ahead_hno = None, None
+
+        inner_blocked = (lane_i <= 1.2) or (inner_blocker is not None)
+        node["horse_ahead_hno"] = horse_ahead_hno
+        node["ahead_gap"] = round(ahead_gap, 2) if ahead_gap is not None else None
+        node["has_cover"] = cover_found
+        node["outer_blocker_hno"] = outer_blocker
+        node["inner_blocked"] = inner_blocked
+        node["wide_no_cover"] = bool((not is_st_1000) and lane_i >= 2.8 and (not cover_found))
+
+    return placed
+
+
+def compute_extra_distance_tax(
+    lane_turn: float,
+    lane_fin: float,
+    has_cover: bool,
+    geom: dict,
+    dist: int,
+    going: str,
+    bias_state: dict,
+    draw: int,
+) -> tuple[float, float]:
+    """按彎道曲率、移欄配置與直路橫移斜線精算「走多路」米數與時間損耗(秒)。"""
+    venue_type = geom["venue_type"]
+    is_st_1000 = venue_type == "ST_TURF" and dist == 1000
+    if is_st_1000:
+        if draw >= 8:
+            return 0.0, 0.0
+        pen_s = 0.04 if geom["rail_code"] in ("C", "C+3") else 0.07
+        return round(pen_s * 16.7, 2), pen_s
+
+    if venue_type == "HV_TURF":
+        eff_bend_rad = 0.95 if dist <= 1200 else (1.45 if dist <= 1800 else 1.85)
+        lane_width = 1.35
+    elif venue_type == "ST_AWT":
+        eff_bend_rad = 0.90 if dist <= 1200 else 1.35
+        lane_width = 1.30
+    else:
+        eff_bend_rad = 0.80 if dist <= 1600 else (1.20 if dist <= 2000 else 1.55)
+        lane_width = 1.25
+
+    bend_extra_m = max(0.0, lane_turn - 1.0) * lane_width * eff_bend_rad
+    if has_cover:
+        bend_extra_m *= 0.62
+    if geom.get("worked_back") and has_cover and lane_turn >= 2.0:
+        bend_extra_m *= 0.78
+    if bias_state.get("active") and bias_state.get("favor_outer") and lane_fin >= 2.8:
+        bend_extra_m *= 0.45
+
+    delta_lane = abs(lane_fin - lane_turn)
+    shift_m = (math.hypot(80.0, delta_lane * 1.5) - 80.0) + delta_lane * 0.45
+
+    total_extra_m = round(bend_extra_m + shift_m, 2)
+    extra_dist_sec = round(max(0.0, min(0.55, total_extra_m / 16.7)), 3)
+    return total_extra_m, extra_dist_sec
+
+
+def solve_straight_traffic(
+    grid_map: dict[str, dict],
+    adj_last400_map: dict[str, float],
+    runners_by_hno: dict[str, dict],
+    geom: dict,
+    dist: int,
+    going: str,
+    is_st_1000: bool,
+) -> dict[str, dict]:
+    """解析直路「前車減速牆 × 外側平排封鎖」塞車損耗與最終望空疊數。"""
+    venue_type = geom["venue_type"]
+    is_wet_awt = venue_type == "ST_AWT" and any(k in str(going) for k in ("濕", "慢", "封", "重"))
+    result: dict[str, dict] = {}
+
+    for hno, node in grid_map.items():
+        rs = runners_by_hno[hno]
+        d = rs["draw"]
+        st_name = rs["style"]
+        lane_400 = node["lane_400"]
+        pos_400m = node["pos_400m"]
+        p_idx = node["p_idx"]
+        my_l400 = adj_last400_map[hno]
+
+        is_boxed_in = False
+        traffic_delay = 0.0
+        lane_fin = lane_400
+
+        if is_st_1000:
+            lane_fin = min(6.8, round(lane_400 + 0.5, 2))
+            if d >= 10:
+                tactic = f"{d}檔貼看台外欄順走"
+            elif d >= 6:
+                tactic = f"{d}檔中向外欄推進"
+            else:
+                tactic = f"{d}檔內側靠外移近主群"
+        else:
+            ahead_hno = node["horse_ahead_hno"]
+            ahead_gap = node["ahead_gap"] or 9.9
+            outer_blk = node["outer_blocker_hno"]
+            inner_blk = node["inner_blocked"]
+
+            if ahead_hno and ahead_hno in adj_last400_map:
+                closing_speed = adj_last400_map[ahead_hno] - my_l400
+                fade_wall = (closing_speed > 0.22) or (ahead_gap <= 1.3 and closing_speed > 0.05)
+                if fade_wall:
+                    if outer_blk and inner_blk:
+                        is_boxed_in = True
+                        slow_pen = 0.05 if rs["slow_gate_freq"] >= 0.3 else 0.0
+                        traffic_delay = round(
+                            min(0.42, 0.17 + max(0.0, closing_speed) * 0.28 + slow_pen),
+                            3,
+                        )
+                        lane_fin = round(min(4.8, lane_400 + 1.3), 2)
+                        tactic = f"{d}檔貼欄防前車減速塞車" if lane_400 <= 1.4 else f"{d}檔防前車轉弱受困遲望空"
+                    elif not outer_blk:
+                        traffic_delay = round(min(0.09, 0.04 + max(0.0, closing_speed) * 0.06), 3)
+                        lane_fin = round(min(4.6, lane_400 + (1.1 if pos_400m >= 2.0 else 0.8)), 2)
+                        tactic = f"{d}檔遮擋順移出外疊望空"
+                    else:
+                        traffic_delay = 0.07
+                        lane_fin = round(max(1.0, lane_400 - 0.6), 2)
+                        tactic = f"{d}檔外受封改借內欄楔位"
+                else:
+                    # 前車未明顯減速，順勢跟進望空
+                    if lane_400 <= 1.4 and outer_blk and node["outer_faster_cnt"] >= 2:
+                        traffic_delay = 0.05
+                        lane_fin = round(min(4.0, lane_400 + 0.9), 2)
+                        tactic = f"{d}檔內欄省位待機移出"
+                    else:
+                        lane_fin = round(min(4.6, lane_400 + (0.6 if lane_400 >= 2.0 else 0.4)), 2)
+                        tactic = f"{d}檔有遮擋順跟移出衝刺"
+            else:
+                if venue_type == "ST_AWT" and not is_wet_awt and lane_400 <= 1.4 and pos_400m >= 1.5:
+                    traffic_delay = 0.06
+                    lane_fin = round(lane_400 + 0.5, 2)
+                    tactic = f"{d}檔內側避泥頭外移"
+                elif p_idx == 0:
+                    lane_fin = round(lane_400 + 0.2, 2)
+                    tactic = f"{d}檔內側無快馬順切領放" if d > 5 else f"{d}檔順放守好位"
+                elif node["wide_no_cover"]:
+                    lane_fin = round(min(4.8, lane_400 + 0.5), 2)
+                    tactic = f"{d}檔內側快馬頂住外疊走多路"
+                else:
+                    lane_fin = round(min(4.6, lane_400 + (0.5 if lane_400 >= 2.0 else 0.3)), 2)
+                    tactic = (
+                        f"{d}檔外疊望空免食泥"
+                        if (venue_type == "ST_AWT" and lane_400 >= 2.0)
+                        else (f"{d}檔順暢切入前列省位" if st_name in ("領放", "跟前") else f"{d}檔二疊望空直路發力")
+                    )
+
+        # 確保 R 欄分隔符安全（絕不含 ':' 或 '||'）
+        tactic = tactic.replace("||", " ").replace(":", "").strip()[:22]
+
+        result[hno] = {
+            "is_boxed_in": is_boxed_in,
+            "traffic_delay": traffic_delay,
+            "lane_fin": lane_fin,
+            "tactic": tactic,
+        }
+    return result
+
+
+def run_monte_carlo_sim(
+    runners_state: list[dict],
+    base_adj_map: dict[str, float],
+    profile_map: dict[str, dict],
+    geom: dict,
+    dist: int,
+    going: str,
+    pace_regime: str,
+    wind_env: dict,
+    bias_state: dict,
+    target_date: str,
+    race_no: int,
+    n_trials: int = 300,
+    pref_lane_overrides: dict[str, int] | None = None,
+) -> dict:
+    """執行確定性 300 次蒙地卡羅多步速劇本模擬，量化塞車風險率、外疊率、走多路耗時與配對機率。"""
+    lane_sig = ",".join(f"{k}:{v}" for k, v in sorted((pref_lane_overrides or {}).items()))
+    seed_str = f"{target_date}|R{race_no}|{dist}|{geom['rail_code']}|{pace_regime}|{lane_sig}|{','.join(sorted(rs['hno'] for rs in runners_state))}"
+    seed_int = int(hashlib.md5(seed_str.encode("utf-8")).hexdigest()[:12], 16)
+    rng = random.Random(seed_int)
+
+    if pace_regime == "FAST":
+        pace_choices = [("FAST", 0.60), ("NORMAL", 0.30), ("SLOW", 0.10)]
+        pace_mix = "偏快60%/正常30%/偏慢10%"
+    elif pace_regime == "SLOW":
+        pace_choices = [("SLOW", 0.60), ("NORMAL", 0.30), ("FAST", 0.10)]
+        pace_mix = "偏慢60%/正常30%/偏快10%"
+    else:
+        pace_choices = [("NORMAL", 0.55), ("FAST", 0.25), ("SLOW", 0.20)]
+        pace_mix = "正常55%/偏快25%/偏慢20%"
+
+    cum_p = []
+    acc = 0.0
+    for lbl, prob in pace_choices:
+        acc += prob
+        cum_p.append((acc, lbl))
+
+    is_st_1000 = geom["venue_type"] == "ST_TURF" and dist == 1000
+    runners_by_hno = {rs["hno"]: rs for rs in runners_state}
+
+    win_cnt = {rs["hno"]: 0 for rs in runners_state}
+    top2_cnt = {rs["hno"]: 0 for rs in runners_state}
+    top3_cnt = {rs["hno"]: 0 for rs in runners_state}
+    boxed_cnt = {rs["hno"]: 0 for rs in runners_state}
+    wide_cnt = {rs["hno"]: 0 for rs in runners_state}
+    sum_extra_m = {rs["hno"]: 0.0 for rs in runners_state}
+    sum_extra_s = {rs["hno"]: 0.0 for rs in runners_state}
+    sum_traf_s = {rs["hno"]: 0.0 for rs in runners_state}
+
+    qin_counts: dict[str, int] = {}
+    qpl_counts: dict[str, int] = {}
+
+    wind_strong_hw = bool(wind_env.get("is_strong") and wind_env.get("is_headwind"))
+    n = max(1, int(n_trials))
+
+    for _ in range(n):
+        u = rng.random()
+        t_pace = "NORMAL"
+        for thr, lbl in cum_p:
+            if u <= thr:
+                t_pace = lbl
+                break
+
+        early_jitters: dict[str, float] = {}
+        for rs in runners_state:
+            hno = rs["hno"]
+            j = rng.gauss(0.0, 0.65)
+            sg = rs["slow_gate_freq"]
+            if sg > 0 and rng.random() < (sg * 0.75):
+                j += rng.uniform(1.6, 2.8)
+            early_jitters[hno] = j
+
+        grid_map = build_2d_positional_grid(
+            runners_state,
+            geom,
+            dist,
+            t_pace,
+            early_jitters=early_jitters,
+            pref_lane_overrides=pref_lane_overrides,
+        )
+
+        # 步速與個人波動影響末 400m
+        trial_l400: dict[str, float] = {}
+        for rs in runners_state:
+            hno = rs["hno"]
+            st_name = rs["style"]
+            node = grid_map[hno]
+            pace_delta = 0.0
+            if t_pace != pace_regime:
+                # 轉換步速相較基準步速的邊際調整
+                def _pe(pr: str) -> float:
+                    if pr == "FAST":
+                        return -0.10 if st_name in ("居中", "後追") else (0.11 if st_name == "領放" else 0.0)
+                    if pr == "SLOW":
+                        return -0.10 if node["p_idx"] <= 1 else (0.11 if st_name == "後追" else 0.0)
+                    return 0.0
+                pace_delta = _pe(t_pace) - _pe(pace_regime)
+
+            wind_delta = 0.0
+            if wind_strong_hw:
+                wind_delta = 0.14 if not node["has_cover"] else 0.02
+
+            sigma = profile_map[hno]["last400_std"] * 0.62
+            val = base_adj_map[hno] + pace_delta + wind_delta + rng.gauss(0.0, sigma)
+            trial_l400[hno] = max(20.6, min(26.4, val))
+
+        traf_map = solve_straight_traffic(
+            grid_map, trial_l400, runners_by_hno, geom, dist, going, is_st_1000
+        )
+
+        finish_list: list[tuple[float, str]] = []
+        for rs in runners_state:
+            hno = rs["hno"]
+            node = grid_map[hno]
+            tr = traf_map[hno]
+            extra_m, extra_s = compute_extra_distance_tax(
+                node["lane_400"],
+                tr["lane_fin"],
+                node["has_cover"],
+                geom,
+                dist,
+                going,
+                bias_state,
+                rs["draw"],
+            )
+            if tr["is_boxed_in"]:
+                boxed_cnt[hno] += 1
+            if node["wide_no_cover"]:
+                wide_cnt[hno] += 1
+            sum_extra_m[hno] += extra_m
+            sum_extra_s[hno] += extra_s
+            sum_traf_s[hno] += tr["traffic_delay"]
+
+            t_tot = (node["pos_400m"] * 0.055) + trial_l400[hno] + extra_s + tr["traffic_delay"]
+            finish_list.append((t_tot, hno))
+
+        finish_list.sort(key=lambda x: x[0])
+        if finish_list:
+            win_cnt[finish_list[0][1]] += 1
+        top2 = [h for _, h in finish_list[:2]]
+        top3 = [h for _, h in finish_list[:3]]
+        for h in top2:
+            top2_cnt[h] += 1
+        for h in top3:
+            top3_cnt[h] += 1
+
+        if len(top2) == 2:
+            a, b = sorted((int(top2[0]), int(top2[1])))
+            pk = f"{a}-{b}"
+            qin_counts[pk] = qin_counts.get(pk, 0) + 1
+        for i in range(len(top3)):
+            for j in range(i + 1, len(top3)):
+                a, b = sorted((int(top3[i]), int(top3[j])))
+                pk = f"{a}-{b}"
+                qpl_counts[pk] = qpl_counts.get(pk, 0) + 1
+
+    per_horse: dict[str, dict] = {}
+    for rs in runners_state:
+        hno = rs["hno"]
+        boxed_pct = round(boxed_cnt[hno] * 100.0 / n, 1)
+        wide_pct = round(wide_cnt[hno] * 100.0 / n, 1)
+        clean_pct = round(max(0.0, 100.0 - boxed_pct - wide_pct), 1)
+        avg_em = round(sum_extra_m[hno] / n, 1)
+        avg_es = round(sum_extra_s[hno] / n, 3)
+        avg_ts = round(sum_traf_s[hno] / n, 3)
+        per_horse[hno] = {
+            "mc_win_pct": round(win_cnt[hno] * 100.0 / n, 1),
+            "mc_top2_pct": round(top2_cnt[hno] * 100.0 / n, 1),
+            "mc_top3_pct": round(top3_cnt[hno] * 100.0 / n, 1),
+            "boxed_in_pct": boxed_pct,
+            "wide_trip_pct": wide_pct,
+            "clean_trip_pct": clean_pct,
+            "avg_extra_dist_m": avg_em,
+            "avg_extra_dist_sec": avg_es,
+            "avg_traffic_delay_sec": avg_ts,
+            "avg_trip_loss_sec": round(avg_es + avg_ts, 3),
+        }
+
+    return {
+        "trials": n,
+        "pace_mix": pace_mix,
+        "per_horse": per_horse,
+        "mc_qin_probs": {k: round(v / n, 4) for k, v in qin_counts.items()},
+        "mc_qpl_probs": {k: round(v / n, 4) for k, v in qpl_counts.items()},
+    }
+
+
 def analyze_race_quant(
     race_no: int,
     r_cards: list[dict],
@@ -628,6 +1370,7 @@ def analyze_race_quant(
     odds_row: dict,
     postmortem_rows: list[dict],
     target_date: str,
+    tactical_overrides: dict | None = None,
 ) -> dict:
     """對單一場次執行完整 v6.4 量化物理運算、勝率推導、實賠檢核與單邊檔位自檢。"""
     if not r_cards:
@@ -707,9 +1450,46 @@ def analyze_race_quant(
         })
 
     # 第二輪：全場步速格局推演
-    leaders = [r for r in pre_runners if r["style"]["style"] == "領放"]
-    on_pacers = [r for r in pre_runners if r["style"]["style"] == "跟前"]
-    if len(leaders) == 0 and len(on_pacers) <= 2:
+    tac_cfg = normalize_tactical_overrides(
+        tactical_overrides,
+        valid_hnos={r["hno"] for r in pre_runners},
+    )
+    tac_by_hno = tac_cfg["by_hno"]
+    pref_lane_overrides = {
+        h: v["pref_lane"] for h, v in tac_by_hno.items() if v.get("pref_lane") is not None
+    }
+
+    # 第三輪：2D 互斥佔位網格 + 尾400m均速檔案 + 基本面修正 + 直路塞車/走多路 + 300次蒙地卡羅多步速模擬
+    runners_state = []
+    for r in pre_runners:
+        hno = r["hno"]
+        ov = tac_by_hno.get(hno) or {}
+        e_shift = ov.get("early_shift", 0.0)
+        eff_style = ov.get("style_override") or r["style"]["style"]
+        eff_early = round(max(1.0, min(14.0, r["style"]["avg_early_pos"] + e_shift)), 2)
+        eff_turn = round(max(1.0, min(14.0, r["style"]["avg_turn_pos"] + e_shift)), 2)
+        runners_state.append({
+            "hno": hno,
+            "draw": r["draw"],
+            "style": eff_style,
+            "avg_early_pos": eff_early,
+            "avg_turn_pos": eff_turn,
+            "slow_gate_freq": r["style"]["slow_gate_freq"],
+        })
+    runners_by_hno_state = {rs["hno"]: rs for rs in runners_state}
+
+    # 第二輪：全場步速格局推演（依戰術覆寫後的跑法，若 AI 指定 pace_override 則直接採用）
+    leaders = [rs for rs in runners_state if rs["style"] == "領放"]
+    on_pacers = [rs for rs in runners_state if rs["style"] == "跟前"]
+    if tac_cfg["pace_override"]:
+        pace_regime = tac_cfg["pace_override"]
+        pace_tag_map = {
+            "FAST": "偏快步速消耗局(AI戰術校準)",
+            "SLOW": "慢步速控制局(AI戰術校準)",
+            "NORMAL": "正常均衡步速(AI戰術校準)",
+        }
+        pace_tag = pace_tag_map[pace_regime]
+    elif len(leaders) == 0 and len(on_pacers) <= 2:
         pace_regime = "SLOW"
         pace_tag = "慢步速控制局(利單騎領放/前中列)"
     elif len(leaders) >= 3 or (len(leaders) == 2 and len(on_pacers) >= 4):
@@ -720,159 +1500,35 @@ def analyze_race_quant(
         pace_tag = "正常均衡步速(視遮擋與跑線發揮)"
 
     inside_has_speed = any(
-        r["draw"] <= 5 and r["style"]["style"] in ("領放", "跟前") for r in pre_runners
+        rs["draw"] <= 5 and rs["style"] in ("領放", "跟前") for rs in runners_state
     )
 
-    # 第三輪：全場起步前速分布圖（Early-Speed Map：檔位 × 鄰馬起步步速 × 自身前速歷史）
-    # 檔位只作加權因子而非寫死必選/必殺，必須先比對內/外側快馬數量決定每駒實際走位與疊數
-    early_speed_map = {
-        r["hno"]: r["style"]["avg_early_pos"] + r["style"]["slow_gate_freq"] * 1.5
-        for r in pre_runners
-    }
-    pace_order = sorted(
-        pre_runners,
-        key=lambda r: (
-            r["style"]["avg_turn_pos"] + r["style"]["slow_gate_freq"] * 1.5,
-            -r["draw"] if is_st_1000 else r["draw"],
-        ),
+    nominal_grid = build_2d_positional_grid(
+        runners_state,
+        geom,
+        dist,
+        pace_regime,
+        pref_lane_overrides=pref_lane_overrides,
     )
-    order_rank_map = {r["hno"]: idx for idx, r in enumerate(pace_order)}
     today_cls_rank = CLASS_RANK_MAP.get(r_class, 3.5)
 
-    quant_runners = []
+    profile_map: dict[str, dict] = {}
+    base_adj_map: dict[str, float] = {}
+    prelim_meta: dict[str, dict] = {}
+
     for r in pre_runners:
         hno = r["hno"]
-        d = r["draw"]
-        st_name = r["style"]["style"]
-        my_es = early_speed_map[hno]
-        p_idx = order_rank_map[hno]
-        # 計算同場內側／外側較快或同級前速馬匹數量（動態決定能否順暢切入或會否陷入包廂／外疊）
-        inner_faster_cnt = sum(
-            1
-            for x in pre_runners
-            if x["hno"] != hno
-            and x["draw"] < d
-            and x["style"]["style"] in ("領放", "跟前")
-            and early_speed_map[x["hno"]] <= my_es + 0.6
+        st_name = runners_by_hno_state[hno]["style"]
+        node = nominal_grid[hno]
+        has_cover = node["has_cover"]
+        p_idx = node["p_idx"]
+
+        prof_stats = compute_last400_profile(
+            r["runs"], r["trials"], r["card"], r["prof"],
+            std_lookup, venue_type, dist, r_class, std_400,
         )
-        outer_faster_cnt = sum(
-            1
-            for x in pre_runners
-            if x["hno"] != hno
-            and x["draw"] > d
-            and x["style"]["style"] in ("領放", "跟前")
-            and early_speed_map[x["hno"]] < my_es - 0.5
-        )
-        # 模擬器視覺 400m 馬位距離（保持真實車群展開度 0 ~ 8.5 馬位），但物理耗時需扣除弱馬領放末段潰敗效應
-        spread = 0.68 if pace_regime == "FAST" else (0.52 if pace_regime == "SLOW" else 0.60)
-        pos_400m = round(p_idx * spread, 2)
-
-        # 預期疊數與遮擋（以「檔位 × 內外側鄰馬起步步速 × 自身前速歷史」動態推演）
-        has_cover = True
-        traffic_delay = 0.0
-        if is_st_1000:
-            if d >= 10:
-                lane_400, lane_fin = 6.5, 6.8
-                has_cover = p_idx > 1
-                tactic = f"{d}檔貼看台外欄順走"
-            elif d >= 6:
-                lane_400, lane_fin = 4.6, 5.8
-                tactic = f"{d}檔中向外欄推進"
-            else:
-                lane_400, lane_fin = 2.0, 3.8
-                lane_pen = 0.04 if geom["rail_code"] in ("C", "C+3") else 0.12
-                traffic_delay += lane_pen
-                tactic = f"{d}檔內側靠外移近主群"
-        elif venue_type == "ST_AWT":
-            if p_idx == 0 or (st_name == "領放" and inner_faster_cnt == 0):
-                lane_400, lane_fin = 1.1, 1.3
-                has_cover = False
-                tactic = f"{d}檔內側無快馬搶放免食泥"
-            elif d >= 6 and st_name in ("領放", "跟前", "居中"):
-                lane_400, lane_fin = (2.9, 3.6) if inner_faster_cnt >= 2 else (2.2, 3.1)
-                has_cover = p_idx >= 3 or inner_faster_cnt >= 1
-                tactic = f"{d}檔外疊望空免食泥"
-            else:
-                lane_400, lane_fin = 1.4, 2.5
-                traffic_delay += 0.11 if (p_idx >= 3 and outer_faster_cnt >= 2) else (0.07 if p_idx >= 3 else 0.03)
-                tactic = f"{d}檔內側受泥頭與外側快馬考驗"
-        else:
-            # 沙田草地 & 跑馬地草地（依內外側鄰馬前速動態決定實際佔位，絕不寫死檔號）
-            if p_idx == 0 or (st_name == "領放" and inner_faster_cnt == 0):
-                lane_400, lane_fin = 1.0, 1.2
-                has_cover = False
-                tactic = f"{d}檔內側無快馬順切領放" if d > 5 else f"{d}檔順放守好位"
-            elif st_name in ("領放", "跟前"):
-                if inner_faster_cnt == 0:
-                    lane_400, lane_fin = 1.4, 2.1
-                    tactic = f"{d}檔順暢切入貼欄前列"
-                elif inner_faster_cnt == 1 or dist in (1400, 1600) or (venue_type == "HV_TURF" and dist == 1800):
-                    lane_400, lane_fin = 1.9, 2.6
-                    tactic = f"{d}檔跟隨內側快馬切入二疊遮擋"
-                else:
-                    # 只有外檔跟前且內側有 >=2 匹更快馬匹頂住時，才被迫走三疊無遮擋
-                    lane_400, lane_fin = 3.1, 3.7
-                    has_cover = False
-                    tactic = f"{d}檔內側{inner_faster_cnt}快馬頂住恐走外疊"
-            else:
-                # 居中 / 後追馬：內檔遇外側多快馬切入反易陷包廂；外檔順勢留後切入二疊移出衝刺
-                if d <= 3:
-                    lane_400, lane_fin = 1.2, 2.8
-                    if outer_faster_cnt >= 2 or r["style"]["slow_gate_freq"] >= 0.3:
-                        traffic_delay += 0.13
-                        tactic = f"{d}檔外側多快馬切入防內欄包廂受困"
-                    else:
-                        traffic_delay += 0.05
-                        tactic = f"{d}檔內欄省位易移出望空"
-                elif d <= 8:
-                    lane_400, lane_fin = 2.0, 3.4
-                    traffic_delay += 0.03
-                    tactic = f"{d}檔二疊有遮擋移出衝刺"
-                else:
-                    lane_400, lane_fin = 2.2, 3.8
-                    tactic = f"{d}檔順勢切入二疊避擠移出強衝"
-
-        # 步速標準化 Base_Last400 提取
-        norm_400_samples = []
-        best_time_ref = "未有同程完賽紀錄"
-        for run in r["runs"][:6]:
-            l400 = safe_float(run.get("末400秒數"))
-            fsec = safe_float(run.get("完賽秒數"))
-            r_dist = safe_int(run.get("途程"), 0)
-            r_trk_type = (
-                "ST_AWT"
-                if is_awt_track(run.get("馬場跑道", ""))
-                else ("HV_TURF" if is_hv_track(run.get("馬場跑道", "")) else "ST_TURF")
-            )
-            r_cls = str(run.get("班次", r_class)).strip()
-            if r_dist == dist and r_trk_type == venue_type and run.get("完成時間") and best_time_ref.startswith("未有"):
-                best_time_ref = f"{run.get('完成時間')} ({run.get('掛牌', '好')}/*{run.get('場次', '')}場)"
-
-            if l400 and 20.5 <= l400 <= 26.8:
-                run_std_sec, run_std_400 = resolve_race_standard(std_lookup, r_trk_type, r_dist or dist, r_cls)
-                # 將不同途程末400折算回今仗標準末400基準，並修正慢步速假快偏差
-                scaled_400 = std_400 + (l400 - run_std_400)
-                if fsec and run_std_sec and "好" in str(run.get("掛牌", "")):
-                    slow_excess = fsec - run_std_sec
-                    if slow_excess > 0.65:
-                        scaled_400 += min(0.35, (slow_excess - 0.65) * 0.22)
-                rank_400 = safe_int(run.get("同場末400排名"), 6) or 6
-                if rank_400 <= 2:
-                    scaled_400 -= 0.06
-                norm_400_samples.append(scaled_400)
-
-        if norm_400_samples:
-            norm_400_samples.sort()
-            base_last400 = (
-                norm_400_samples[0] * 0.55 + norm_400_samples[1] * 0.45
-                if len(norm_400_samples) >= 2
-                else norm_400_samples[0]
-            )
-        else:
-            # 初出馬或無分段往績：依試閘表現與進口類別估計
-            trial_bonus = -0.12 if (len(r["trials"]) >= 2 and r["card"].get("騎師親試") == "是") else 0.06
-            imp_bonus = -0.06 if r["prof"].get("進口類別(PP/PPG)") == "PP" else 0.04
-            base_last400 = std_400 + 0.12 + trial_bonus + imp_bonus
+        profile_map[hno] = prof_stats
+        base_last400 = prof_stats["base_last400"]
 
         # 物理與基本面修正項（防重複扣分）
         adj = 0.0
@@ -992,21 +1648,75 @@ def analyze_race_quant(
                 adj += 0.11
                 risks.append("慢步速後追蝕形勢")
 
-        # 7) 橫向疊數時間稅 (Lane_Tax) 與場中滾動覆盤修正 (InDay_Bias)
-        if is_st_1000:
-            lane_tax = 0.0 if d >= 8 else 0.05
-        else:
-            avg_lane = (lane_400 + lane_fin) * 0.5
-            lane_tax = max(0.0, (avg_lane - 1.2) * 0.065)
-            if geom["worked_back"] and avg_lane >= 2.0 and has_cover:
-                lane_tax *= 0.65  # 谷草向後移欄長直路減輕有遮擋中外疊稅
+        # 7) Gemini 戰術回饋修正（finish_adj + 簡短戰術標籤）
+        tac_ov = tac_by_hno.get(hno) or {}
+        if tac_ov.get("finish_adj"):
+            adj += tac_ov["finish_adj"]
+        if tac_ov.get("note"):
+            if tac_ov.get("finish_adj", 0.0) <= 0.0:
+                highlights.append(f"AI戰術:{tac_ov['note']}")
+            else:
+                risks.append(f"AI戰術:{tac_ov['note']}")
 
+        adj_last400_pre = max(20.6, min(26.4, base_last400 + adj))
+        base_adj_map[hno] = adj_last400_pre
+        prelim_meta[hno] = {
+            "adj": adj,
+            "highlights": highlights,
+            "risks": risks,
+        }
+
+    # 基準劇本直路塞車解析（供 Q/R 確定性輸出使用）
+    nominal_traffic = solve_straight_traffic(
+        nominal_grid, base_adj_map, runners_by_hno_state, geom, dist, going, is_st_1000
+    )
+
+    # 300 次蒙地卡羅多步速劇本模擬（塞車率%、外疊率%、走多路米數/秒數、配對機率）
+    mc_data = run_monte_carlo_sim(
+        runners_state=runners_state,
+        base_adj_map=base_adj_map,
+        profile_map=profile_map,
+        geom=geom,
+        dist=dist,
+        going=going,
+        pace_regime=pace_regime,
+        wind_env=wind_env,
+        bias_state=bias_state,
+        target_date=target_date,
+        race_no=race_no,
+        n_trials=300,
+        pref_lane_overrides=pref_lane_overrides,
+    )
+
+    quant_runners = []
+    for r in pre_runners:
+        hno = r["hno"]
+        d = r["draw"]
+        st_name = runners_by_hno_state[hno]["style"]
+        node = nominal_grid[hno]
+        traf = nominal_traffic[hno]
+        prof_stats = profile_map[hno]
+        mc_h = mc_data["per_horse"][hno]
+        pm = prelim_meta[hno]
+
+        pos_400m = node["pos_400m"]
+        lane_400 = node["lane_400"]
+        lane_fin = traf["lane_fin"]
+        has_cover = node["has_cover"]
+        traffic_delay = traf["traffic_delay"]
+        tactic = traf["tactic"]
+        tac_note = (tac_by_hno.get(hno) or {}).get("note", "")
+        if tac_note and not traf["is_boxed_in"]:
+            tactic = f"{d}檔{tac_note}".replace("||", " ").replace(":", "").strip()[:22]
+        highlights = list(pm["highlights"])
+        risks = list(pm["risks"])
+        adj = pm["adj"]
+
+        # 場中覆盤偏移平滑加權（依直路預期實際疊數 lane_fin 判定）
         if bias_state["active"]:
-            # 場中偏移只作「平滑加權」且依直路預期實際衝刺疊數 (lane_fin) 判讀，絕非按檔號寫死必選
             w_mult = 0.11 if bias_state["confidence"] == "🔴" else 0.06
             if bias_state["favor_outer"] and lane_fin >= 2.8:
                 adj -= w_mult
-                lane_tax *= 0.45
                 highlights.append(f"預期直路移出{round(lane_fin, 1)}疊契合{bias_state['confidence']}跑線")
             elif bias_state["favor_inside"] and lane_fin <= 2.2:
                 adj -= w_mult * 0.8
@@ -1015,10 +1725,44 @@ def analyze_race_quant(
             elif bias_state["favor_closer"] and st_name in ("居中", "後追"):
                 adj -= w_mult * 0.7
 
-        # 修正：歷史末400秒數已反映馬匹自身跑法（後追馬本身末段比領放馬快 0.5~0.9s），
-        # 若對無分段紀錄或冷門前領馬直接套用 pos_400m * 0.16s 會造成前領冷馬虛假優勢；改用標準化折算係數 0.055s/馬位
-        adj_last400 = round(max(20.6, min(26.4, base_last400 + adj)), 2)
+        extra_dist_m, lane_tax = compute_extra_distance_tax(
+            lane_400, lane_fin, has_cover, geom, dist, going, bias_state, d
+        )
+
+        # 蒙地卡羅走位風險/紅利標籤注入
+        if mc_h["boxed_in_pct"] >= 28.0:
+            risks.append(f"塞車受困風險高({mc_h['boxed_in_pct']:.0f}%)")
+        if mc_h["wide_trip_pct"] >= 35.0:
+            risks.append(f"外疊無遮擋走多路({mc_h['wide_trip_pct']:.0f}%·+{mc_h['avg_extra_dist_m']}m)")
+        if mc_h["clean_trip_pct"] >= 72.0 and prof_stats["raw_avg_last400"] <= (std_400 + 0.15):
+            highlights.append(f"走位順暢望空({mc_h['clean_trip_pct']:.0f}%)")
+
+        adj_last400 = round(max(20.6, min(26.4, prof_stats["base_last400"] + adj)), 2)
         t_total = round((pos_400m * 0.055) + adj_last400 + lane_tax + traffic_delay, 3)
+
+        trip_sim = {
+            "avg_last400": prof_stats["raw_avg_last400"],
+            "avg_speed_kmh": prof_stats["avg_speed_kmh"],
+            "norm_avg_last400": prof_stats["norm_avg_last400"],
+            "norm_best_last400": prof_stats["norm_best_last400"],
+            "last400_std": prof_stats["last400_std"],
+            "sample_count": prof_stats["sample_count"],
+            "extra_dist_m": mc_h["avg_extra_dist_m"],
+            "extra_dist_sec": mc_h["avg_extra_dist_sec"],
+            "traffic_delay_sec": mc_h["avg_traffic_delay_sec"],
+            "trip_loss_sec": mc_h["avg_trip_loss_sec"],
+            "nominal_extra_dist_m": extra_dist_m,
+            "boxed_in_pct": mc_h["boxed_in_pct"],
+            "wide_trip_pct": mc_h["wide_trip_pct"],
+            "clean_trip_pct": mc_h["clean_trip_pct"],
+            "mc_win_pct": mc_h["mc_win_pct"],
+            "mc_top2_pct": mc_h["mc_top2_pct"],
+            "mc_top3_pct": mc_h["mc_top3_pct"],
+            "horse_ahead": node["horse_ahead_hno"],
+            "outer_blocker": node["outer_blocker_hno"],
+            "is_boxed_nominal": traf["is_boxed_in"],
+            "tactic": tactic,
+        }
 
         quant_runners.append({
             **r,
@@ -1031,17 +1775,26 @@ def analyze_race_quant(
             "traffic_delay": round(traffic_delay, 3),
             "t_total": t_total,
             "tactic": tactic,
-            "best_time_ref": best_time_ref,
+            "best_time_ref": prof_stats["best_time_ref"],
+            "trip_sim": trip_sim,
             "highlights": highlights[:4],
             "risks": risks[:3],
         })
 
-    # 第四輪：T_total -> Softmax 物理勝率，並與去水市場實力先驗平衡校準（兼顧命中率與值搏率，杜絕盲目選 50-99 倍空氣大冷）
+    # 第四輪：60% MC 多劇本勝率 + 40% Softmax 物理勝率，再與去水市場實力先驗平衡校準
     min_t = min(x["t_total"] for x in quant_runners)
     temperature = 0.28
     phys_raw = [math.exp(-(x["t_total"] - min_t) / temperature) for x in quant_runners]
     phys_sum = sum(phys_raw) or 1.0
-    phys_probs = [v / phys_sum for v in phys_raw]
+    softmax_probs = [v / phys_sum for v in phys_raw]
+
+    mc_raw = [max(0.002, x["trip_sim"]["mc_win_pct"] / 100.0) for x in quant_runners]
+    mc_sum = sum(mc_raw) or 1.0
+    mc_probs = [v / mc_sum for v in mc_raw]
+
+    phys_probs = [0.60 * mp + 0.40 * sp for mp, sp in zip(mc_probs, softmax_probs)]
+    p_sum = sum(phys_probs) or 1.0
+    phys_probs = [v / p_sum for v in phys_probs]
 
     has_market = sum(1 for x in quant_runners if x["win_odds"]) >= max(3, len(quant_runners) // 2)
     if has_market:
@@ -1053,7 +1806,7 @@ def analyze_race_quant(
             w_odds = quant_runners[idx_r]["win_odds"] or 35.0
             n_hi = len(quant_runners[idx_r]["highlights"])
             is_stm = quant_runners[idx_r]["is_steamer"]
-            # 大冷門 (>30倍) 除非有落飛或 >=2 項硬核平反/降班亮點，否則限制純公式虛高權重，確保核心推介「值搏且較高機會中」
+            # 大冷門 (>32倍) 除非有落飛或 >=2 項硬核平反/降班亮點，否則限制純公式虛高權重
             if w_odds > 32.0 and not is_stm and n_hi < 2:
                 b_val = 0.28 * pp + 0.72 * mp
             else:
@@ -1070,7 +1823,6 @@ def analyze_race_quant(
         range(len(quant_runners)),
         key=lambda i: (-blended[i], quant_runners[i]["t_total"], int(quant_runners[i]["hno"])),
     )
-    # 修正四捨五入差值在第一名身上，確保總和精準 100.0%
     pct_diff = round(100.0 - sum(raw_pcts), 1)
     if ranked_indices:
         raw_pcts[ranked_indices[0]] = round(max(1.0, raw_pcts[ranked_indices[0]] + pct_diff), 1)
@@ -1089,6 +1841,78 @@ def analyze_race_quant(
 
     ranked_runners = [quant_runners[i] for i in ranked_indices]
 
+    # 彙總 2D 走位與蒙地卡羅焦點摘要（危險大熱、塞車名單、順暢望空受益馬、高EV連贏對）
+    traffic_risks = sorted(
+        [
+            x for x in ranked_runners
+            if x["trip_sim"]["boxed_in_pct"] >= 22.0 or x["trip_sim"]["wide_trip_pct"] >= 32.0
+        ],
+        key=lambda x: -(x["trip_sim"]["boxed_in_pct"] + x["trip_sim"]["wide_trip_pct"] * 0.7),
+    )[:3]
+    dangerous_fav = next(
+        (
+            f"{x['hno']}號{x['card'].get('馬名')}(W:{x['win_odds']}｜塞車{x['trip_sim']['boxed_in_pct']:.0f}%/外疊{x['trip_sim']['wide_trip_pct']:.0f}%)"
+            for x in ranked_runners
+            if x["win_odds"] and x["win_odds"] <= 4.5
+            and (x["trip_sim"]["boxed_in_pct"] >= 30.0 or x["trip_sim"]["wide_trip_pct"] >= 40.0)
+        ),
+        "",
+    )
+    clean_trips = sorted(
+        [x for x in ranked_runners if x["trip_sim"]["clean_trip_pct"] >= 65.0],
+        key=lambda x: (x["trip_sim"]["avg_last400"], -x["trip_sim"]["clean_trip_pct"]),
+    )[:3]
+
+    # 計算 MC × Harville 配對 EV 榜
+    prob_by_hno = {x["hno"]: max(0.005, x["ai_win_prob"] / 100.0) for x in ranked_runners}
+    top_ev_pairs = []
+    if qin_matrix:
+        for pk, q_odds in qin_matrix.items():
+            if "-" not in pk or not q_odds or q_odds < 6.0 or q_odds > 85.0:
+                continue
+            a_s, b_s = pk.split("-", 1)
+            if a_s not in prob_by_hno or b_s not in prob_by_hno:
+                continue
+            pa, pb = prob_by_hno[a_s], prob_by_hno[b_s]
+            harv = pa * (pb / max(0.05, 1.0 - pa)) + pb * (pa / max(0.05, 1.0 - pb))
+            mc_qp = mc_data["mc_qin_probs"].get(pk, 0.0)
+            est_p = 0.50 * harv + 0.50 * mc_qp
+            ev = round(est_p * q_odds, 2)
+            if ev >= 1.05 and mc_qp >= 0.02:
+                top_ev_pairs.append({
+                    "pair": pk,
+                    "q_odds": q_odds,
+                    "mc_q_pct": round(mc_qp * 100.0, 1),
+                    "ev": ev,
+                })
+        top_ev_pairs.sort(key=lambda z: -z["ev"])
+        top_ev_pairs = top_ev_pairs[:4]
+
+    tac_fb_txt = ""
+    if tac_cfg["active"]:
+        parts_tf = []
+        if tac_by_hno:
+            parts_tf.append(f"{len(tac_by_hno)}駒")
+        if tac_cfg["pace_override"]:
+            parts_tf.append(f"步速{tac_cfg['pace_override']}")
+        tac_fb_txt = f"已套用AI戰術修正({'·'.join(parts_tf)})"
+
+    mc_summary = {
+        "trials": mc_data["trials"],
+        "pace_mix": mc_data["pace_mix"],
+        "tactical_feedback": tac_fb_txt,
+        "dangerous_fav": dangerous_fav,
+        "top_traffic_risks": [
+            f"{x['hno']}號{x['card'].get('馬名')}(塞{x['trip_sim']['boxed_in_pct']:.0f}%/外{x['trip_sim']['wide_trip_pct']:.0f}%/蝕{x['trip_sim']['trip_loss_sec']:.2f}s)"
+            for x in traffic_risks
+        ],
+        "best_clean_trips": [
+            f"{x['hno']}號{x['card'].get('馬名')}(均末{x['trip_sim']['avg_last400']}s/望空{x['trip_sim']['clean_trip_pct']:.0f}%)"
+            for x in clean_trips
+        ],
+        "top_ev_pairs": top_ev_pairs,
+    }
+
     # 第五輪：單邊檔位集中強制自檢（v6.3 / v6.4 核心紀律 #4）
     top3 = ranked_runners[:3]
     top3_draws = [x["draw"] for x in top3]
@@ -1097,7 +1921,6 @@ def analyze_race_quant(
         opp_candidates = [x for x in ranked_runners[3:] if x["draw"] >= 6]
         if opp_candidates:
             threat = opp_candidates[0]
-            # 若相反檔區第一威脅馬勝率極接近第3選（差距 <= 2.2%）且具落飛或級數亮點，自動納入核心第3選破除機械鎖死
             if (top3[2]["ai_win_prob"] - threat["ai_win_prob"]) <= 2.2 and (
                 threat["is_steamer"] or len(threat["highlights"]) >= 2
             ):
@@ -1124,7 +1947,7 @@ def analyze_race_quant(
             f"【檔位分布自檢】核心3駒檔位分布為 {'/'.join(str(x['draw']) + '檔' for x in top3)}，涵蓋不同檔區無單邊機械鎖死。"
         )
 
-    # 第六輪：彩池數學實賠檢核與預設三態分流建議
+    # 第六輪：彩池數學實賠檢核與預設三態分流建議（整合 MC EV 與危險大熱提示）
     pool_eval = evaluate_pool_betting(
         top3=top3,
         ranked_runners=ranked_runners,
@@ -1132,9 +1955,10 @@ def analyze_race_quant(
         qpl_matrix=qpl_matrix,
         debutant_cnt=debutant_cnt,
         bias_state=bias_state,
+        mc_data={**mc_data, "summary": mc_summary},
     )
 
-    # 預先組裝 18 欄標準 Q 與 R 字串
+    # 預先組裝 18 欄標準 Q 與 R 字串（格式嚴格不變）
     q_col_str = " || ".join(
         f"{x['hno']}:{x['ai_rank']}:{x['ai_win_prob']:.1f}%" for x in ranked_runners
     )
@@ -1163,6 +1987,8 @@ def analyze_race_quant(
         "steam_raw": steam_raw or "尚未有賠率異動",
         "top3_picks": top3,
         "ranked_runners": ranked_runners,
+        "mc_summary": mc_summary,
+        "mc_data": mc_data,
         "draw_check_note": draw_check_note,
         "pool_eval": pool_eval,
         "q_col_str": q_col_str,
@@ -1177,6 +2003,7 @@ def evaluate_pool_betting(
     qpl_matrix: dict[str, float],
     debutant_cnt: int,
     bias_state: dict,
+    mc_data: dict | None = None,
 ) -> dict:
     """根據用戶實戰偏好校準三態投注策略：
     - ACTION（嚴選高勝算＋值搏甜區）：喜好「值搏但較高機會命中」的 3 馬複式互串連贏 Q（共 3 注），
@@ -1290,6 +2117,35 @@ def evaluate_pool_betting(
     pq_items_str = ", ".join(f"{p['key']}@{p['pq']}倍" for p in cold_pq[:2])
     pq_txt = f"開啟（防線加補PQ：{pq_items_str}）" if pq_on else "關閉（集中3注連贏Q）"
 
+    # 整合蒙地卡羅 EV 與危險大熱提示
+    mc_insight = ""
+    if isinstance(mc_data, dict):
+        mc_sum = mc_data.get("summary") or {}
+        mc_qin = mc_data.get("mc_qin_probs") or {}
+        prob_map = {x["hno"]: max(0.005, x["ai_win_prob"] / 100.0) for x in ranked_runners}
+        best_ev_txt = ""
+        best_ev_val = 0.0
+        for p in pairs_meta:
+            if not p["q"]:
+                continue
+            a_s = str(p["lo"]["hno"])
+            b_s = str(p["hi"]["hno"])
+            pa = prob_map.get(a_s, 0.05)
+            pb = prob_map.get(b_s, 0.05)
+            harv = pa * (pb / max(0.05, 1.0 - pa)) + pb * (pa / max(0.05, 1.0 - pb))
+            mc_qp = mc_qin.get(p["key"], 0.0)
+            ev = round((0.50 * harv + 0.50 * mc_qp) * p["q"], 2)
+            if ev > best_ev_val:
+                best_ev_val = ev
+                best_ev_txt = f"{p['key']} EV={ev}"
+        notes = []
+        if best_ev_txt:
+            notes.append(f"MC×Harv最佳{best_ev_txt}")
+        if mc_sum.get("dangerous_fav"):
+            notes.append(f"高危熱:{mc_sum['dangerous_fav']}")
+        if notes:
+            mc_insight = "｜" + " / ".join(notes)
+
     # 🟢 ACTION 條件：兼顧「較高命中率」與「值搏回報」
     # 1) Top3 合計勝率 >= 46% 且有 <=9.5 倍實力馬坐鎮（不買三隻大冷空氣飛）
     # 2) 3 注 Q 均價落在 11.0 ~ 65.0 倍甜區，且最低一注 >= 5.5 倍（中最低一注亦有近倍半至兩倍利潤）
@@ -1310,7 +2166,7 @@ def evaluate_pool_betting(
             "status_label": f"🟢 穩膽配值搏馬出擊(3注Q均價{avg_q}倍)",
             "bet_mode": "3馬複式互串連贏Q (共3注)" + (" + 動態PQ保護" if pq_on else ""),
             "bet_combo": combo_str,
-            "pool_math": f"實賠檢核通過：{q_detail_str}｜均價 {avg_q} 倍(最低 {min_q} 倍)｜Top3勝率合計 {top3_prob_sum}%",
+            "pool_math": f"實賠檢核通過：{q_detail_str}｜均價 {avg_q} 倍(最低 {min_q} 倍)｜Top3勝率合計 {top3_prob_sum}%{mc_insight}",
             "pq_switch": pq_txt,
         }
 
@@ -1374,7 +2230,7 @@ def evaluate_pool_betting(
             "status_label": tag_lbl,
             "bet_mode": mode_lbl,
             "bet_combo": " ＋ ".join(micro_legs[:2]),
-            "pool_math": f"原Top3互串Q為 {q_detail_str}(均價{avg_q}倍/最高{max_q}倍)，改取 {len(micro_legs[:2])} 注高勝算甜區注碼",
+            "pool_math": f"原Top3互串Q為 {q_detail_str}(均價{avg_q}倍/最高{max_q}倍)，改取 {len(micro_legs[:2])} 注高勝算甜區注碼{mc_insight}",
             "pq_switch": "開啟（含PQ注碼）" if any("PQ" in lg for lg in micro_legs[:2]) else "關閉",
         }
 
@@ -1383,7 +2239,7 @@ def evaluate_pool_betting(
         "status_label": f"🔴 混戰或無甜區賠率觀望(Top3勝率{top3_prob_sum}%)",
         "bet_mode": "完全忍手不下注 (PASS)",
         "bet_combo": f"PASS（觀察馬：{fmt_horse(h1)} 、 {fmt_horse(h2)}；賠率或勝率優勢未達出擊標準）",
-        "pool_math": f"Top3互串Q {q_detail_str}｜均價 {avg_q} 倍，未見高命中值搏甜位，嚴守紀律忍手",
+        "pool_math": f"Top3互串Q {q_detail_str}｜均價 {avg_q} 倍，未見高命中值搏甜位，嚴守紀律忍手{mc_insight}",
         "pq_switch": "關閉",
     }
 

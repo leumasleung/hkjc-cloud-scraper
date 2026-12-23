@@ -1585,11 +1585,25 @@
         const vetHtml = h.vet_note ? `<div style="color:#be123c;font-size:0.78rem;margin-top:3px;">⚕️ ${h.vet_note}</div>` : '';
         const noteHtml = h.role_note ? `<div style="font-size:0.8rem;color:var(--text);margin-top:4px;font-weight:500;">${h.role_note}</div>` : '';
         const sim = simByNo[h.no];
+        const tp = h.trip_physics || (h.gemini_brief && h.gemini_brief.trip_physics) || null;
+        let tpHtml = '';
+        if (tp) {
+          const boxPct = Number(tp.boxed_in_pct || 0);
+          const cleanPct = Number(tp.clean_trip_pct || 0);
+          const lossSec = Number(tp.trip_loss_sec || 0);
+          const badge = boxPct >= 28
+            ? `<span style="color:#be123c;font-weight:700;">塞車${Math.round(boxPct)}%</span>`
+            : (cleanPct >= 70
+                ? `<span style="color:#059669;font-weight:600;">望空${Math.round(cleanPct)}%</span>`
+                : `<span>外疊${Math.round(Number(tp.wide_trip_pct || 0))}%</span>`);
+          const lossTxt = lossSec >= 0.12 ? ` · 蝕${lossSec.toFixed(2)}s` : '';
+          tpHtml = `<div style="font-size:0.72rem;color:var(--text-subtle);margin-top:2px;">均末${Number(tp.avg_last400 || 0).toFixed(2)}s · ${badge}${lossTxt}</div>`;
+        }
         const simHtml = sim
           ? `<div style="font-weight:700;color:var(--accent);font-size:0.8rem;">模擬第 ${sim.sim_rank} (${sim.margin_lengths === 0 ? '勝出' : '+' + sim.margin_lengths + 'L'})</div>
              <div style="font-size:0.76rem;color:var(--text-muted);">${sim.tactic_note}</div>
-             <div style="font-size:0.74rem;color:var(--text-subtle);">末段 ${sim.v1_kmh}→${sim.v2_kmh} km/h</div>`
-          : '-';
+             <div style="font-size:0.74rem;color:var(--text-subtle);">末段 ${sim.v1_kmh}→${sim.v2_kmh} km/h</div>${tpHtml}`
+          : (tpHtml || '-');
 
         const aiRank = getEffectiveRank(h);
         const aiProb = getEffectiveProb(h);
@@ -1880,6 +1894,12 @@
           戰績明細: gb.records || r.form,
           獨贏_位置賠率: `W:${r.win || '未開盤'} / P:${r.pla || '-'}`,
           雲端物理初算: `勝率排名#${r.ai_win_rank || '-'}(${r.ai_win_prob || '-'}%)｜400m走位:${r.sim_400m ? r.sim_400m.tactic_note : '-'}`,
+          ...(r.trip_physics || gb.trip_physics ? {
+            '2D走位與蒙地卡羅': (() => {
+              const tp = r.trip_physics || gb.trip_physics;
+              return `均末${tp.avg_last400}s(${tp.avg_speed_kmh}km/h)｜走多路+${tp.extra_dist_m}m(${tp.extra_dist_sec}s)/塞車+${tp.traffic_delay_sec}s｜塞車${tp.boxed_in_pct}%/外疊${tp.wide_trip_pct}%/望空${tp.clean_trip_pct}%｜MC勝${tp.mc_win_pct}%/前二${tp.mc_top2_pct}%/前三${tp.mc_top3_pct}%`;
+            })()
+          } : {}),
           獸醫與特別因素: `${gb.special_factors || ''} ${r.vet_note || ''}`.trim() || '-',
           近仗往績與分段: (gb.runs && gb.runs.length) ? gb.runs : [r.form],
           近期試閘: gb.trials || []

@@ -40,9 +40,24 @@ from hkjc_quant import (
     compute_empirical_standards,
     get_pair_odds,
     norm_date,
+    normalize_tactical_overrides,
     parse_odds_cell_map,
     safe_int,
 )
+
+
+def extract_tactical_feedback(ai_json: dict | None) -> dict | None:
+    """從 AI 推理 JSON 擷取選填之 pace_override / tactical_overrides 戰術回饋供物理引擎重算。"""
+    if not isinstance(ai_json, dict):
+        return None
+    tac_raw = {
+        "pace_override": ai_json.get("pace_override", ""),
+        "tactical_overrides": ai_json.get("tactical_overrides"),
+    }
+    norm = normalize_tactical_overrides(tac_raw)
+    if not norm["active"]:
+        return None
+    return tac_raw
 
 try:
     from dotenv import load_dotenv
@@ -369,6 +384,15 @@ def build_race_dossier_dict(q_res: dict, weather_row: dict, odds_row: dict) -> d
             f"事件:{str(r.get('競賽事件/備註',''))[:38]}"
             for r in x["runs"][:2]
         ]
+        ts = x.get("trip_sim") or {}
+        trip_line = (
+            f"均末400:{ts.get('avg_last400','-')}s({ts.get('avg_speed_kmh','-')}km/h)｜"
+            f"走多路+{ts.get('extra_dist_m','-')}m({ts.get('extra_dist_sec','-')}s)/塞車+{ts.get('traffic_delay_sec','-')}s｜"
+            f"塞車風險{ts.get('boxed_in_pct','-')}%｜外疊{ts.get('wide_trip_pct','-')}%｜"
+            f"MC勝{ts.get('mc_win_pct','-')}%/前二{ts.get('mc_top2_pct','-')}%/前三{ts.get('mc_top3_pct')}%"
+            if ts
+            else "-"
+        )
         runners_brief.append({
             "馬號": int(x["hno"]),
             "馬名": rc.get("馬名", ""),
@@ -380,6 +404,7 @@ def build_race_dossier_dict(q_res: dict, weather_row: dict, odds_row: dict) -> d
             "戰績(總/同場同程/好地/泥)": f"{prof.get('本會總賽績','-')}｜同場程:{rc.get('同場同程戰績','-')}｜好:{prof.get('好地戰績','-')}｜泥:{prof.get('泥地戰績','-')}",
             "賠率": f"W:{x['win_odds'] or '未開盤'} P:{x['pla_odds'] or '-'}",
             "走位與物理精算": f"{x['style']['style']}｜400m後{x['pos_400m']}位({x['lane_400']}->{x['lane_fin']}疊)｜末400:{x['adj_last400']}s｜T:{x['t_total']}s｜量化#{x['ai_rank']}({x['ai_win_prob']}%)",
+            "2D走位與蒙地卡羅": trip_line,
             "同程時間參考": x["best_time_ref"],
             "亮點": x["highlights"],
             "風險": x["risks"],
@@ -414,6 +439,7 @@ def build_race_dossier_dict(q_res: dict, weather_row: dict, odds_row: dict) -> d
             "檔位自檢": q_res["draw_check_note"],
             "實賠評估": q_res["pool_eval"],
             "量化Top3": [int(x["hno"]) for x in q_res["top3_picks"]],
+            "2D走位與蒙地卡羅摘要": q_res.get("mc_summary") or {},
         },
         "出賽馬": runners_brief,
     }
@@ -447,17 +473,36 @@ def assemble_18col_row(
 
     if not ai_json or not isinstance(ai_json, dict):
         top3 = q_res["top3_picks"]
+        ts0 = top3[0].get("trip_sim") or {}
+        ts1 = top3[1].get("trip_sim") or {}
+        ts2 = top3[2].get("trip_sim") or {}
+        mc_sum = q_res.get("mc_summary") or {}
+        t0_note = (
+            f"均末400 {ts0['avg_last400']}s，塞車風險{ts0['boxed_in_pct']:.0f}%/蝕{ts0['trip_loss_sec']:.2f}s，"
+            if ts0
+            else ""
+        )
+        t1_note = f"均末{ts1['avg_last400']}s·塞{ts1['boxed_in_pct']:.0f}%，" if ts1 else ""
+        t2_note = f"均末{ts2['avg_last400']}s·塞{ts2['boxed_in_pct']:.0f}%，" if ts2 else ""
         reasons = [
             f"① 場地與步速：{q_res['geometry']['geometry_tag']}（{q_res['going']}），{q_res['pace_tag']}，風勢：{q_res['wind_env']['wind_str']}。",
             f"② 核心首選：{top3[0]['hno']}號{top3[0]['card'].get('馬名')}（{top3[0]['draw']}檔，{top3[0]['wt']['summary']}），"
-            f"預期{top3[0]['tactic']}，物理末段 {top3[0]['adj_last400']}s 全場最優（勝率 {top3[0]['ai_win_prob']}%）。",
-            f"③ 配腳呼應：{top3[1]['hno']}號{top3[1]['card'].get('馬名')}（{top3[1]['draw']}檔，{'、'.join(top3[1]['highlights'][:2]) or top3[1]['tactic']}）"
-            f"與 {top3[2]['hno']}號{top3[2]['card'].get('馬名')}（{top3[2]['draw']}檔，{'、'.join(top3[2]['highlights'][:2]) or top3[2]['tactic']}）。",
+            f"預期{top3[0]['tactic']}，{t0_note}物理末段 {top3[0]['adj_last400']}s 全場最優（勝率 {top3[0]['ai_win_prob']}%）。",
+            f"③ 配腳呼應：{top3[1]['hno']}號{top3[1]['card'].get('馬名')}（{top3[1]['draw']}檔，{t1_note}{'、'.join(top3[1]['highlights'][:2]) or top3[1]['tactic']}）"
+            f"與 {top3[2]['hno']}號{top3[2]['card'].get('馬名')}（{top3[2]['draw']}檔，{t2_note}{'、'.join(top3[2]['highlights'][:2]) or top3[2]['tactic']}）。",
             f"④ {q_res['draw_check_note']}",
         ]
+        fav_warn = (
+            f"2D模擬警示高危熱門 {mc_sum['dangerous_fav']}"
+            if mc_sum.get("dangerous_fav")
+            else f"留意市場熱門 {(odds_row or {}).get('前3熱門(獨贏)', '前領馬')} 若順放無壓力可構成威脅"
+        )
+        risk_list = "、".join(mc_sum.get("top_traffic_risks") or [])
         da_str = (
-            f"① 熱門/外檔威脅點：留意市場熱門 {(odds_row or {}).get('前3熱門(獨贏)', '前領馬')} 若順放無壓力可構成威脅 || "
-            f"② 最大翻車劇本：若臨場步速與預期相反或直路內欄塞車未能望空，後追馬可能姍姍來遲。"
+            f"① 熱門/外檔威脅點：{fav_warn} || "
+            f"② 最大翻車劇本：若臨場步速與預期相反或直路前車減速牆塞車未能望空"
+            + (f"（高風險：{risk_list}）" if risk_list else "")
+            + "，後追馬可能姍姍來遲。"
         )
         focus_chunks = []
         for idx, x in enumerate(top3):
@@ -959,6 +1004,7 @@ def main():
             if not r_cards:
                 continue
             o_row = latest_odds_by_race.get(rn_k, {})
+            tac_fb = extract_tactical_feedback(ai_obj)
             q_res = analyze_race_quant(
                 race_no=rn_k,
                 r_cards=r_cards,
@@ -970,7 +1016,10 @@ def main():
                 odds_row=o_row,
                 postmortem_rows=post_rows,
                 target_date=target_date,
+                tactical_overrides=tac_fb,
             )
+            if tac_fb and q_res.get("mc_summary", {}).get("tactical_feedback"):
+                print(f"  └─ [戰術回饋重算] {q_res['mc_summary']['tactical_feedback']}")
             row_18 = assemble_18col_row(q_res, ai_obj, o_row, now_str, is_flagship_gemini=True)
             imp_rows.append(row_18)
             print(f"[手機旗艦 Gemini 匯入] 第 {rn_k} 場：{row_18[5]} | {row_18[10]}")
@@ -988,7 +1037,7 @@ def main():
                 existing_ai_by_race[rn] = a
 
     locked_gemini_rnos: list[int] = []
-    pending_tasks: list[tuple[int, dict, dict]] = []
+    pending_tasks: list[tuple[int, list[dict], dict, dict]] = []
     for rno in target_race_nos:
         if rno in completed_rnos and not args.include_finished:
             print(f"第 {rno} 場已有官方賽果，依鎖定原則跳過不覆寫。")
@@ -1033,7 +1082,7 @@ def main():
             postmortem_rows=post_rows,
             target_date=target_date,
         )
-        pending_tasks.append((rno, q_res, o_row))
+        pending_tasks.append((rno, r_cards, q_res, o_row))
 
     batch_schema_prompt = (
         "你是《賽事深度分析師 v6.4 全雲端版》。請嚴格遵守系統規則（破除1-4檔機械鎖死、優先看預期實際走位、"
@@ -1046,6 +1095,8 @@ def main():
         '      "status_label": "🟢 步速錯配價值出擊 / 🟡 輕注冷PQ狙擊 / 🔴 均勢混戰觀望",\n'
         '      "geometry_tag": "完整場地與移欄幾何標籤",\n'
         '      "pace_tag": "步速預判標籤",\n'
+        '      "pace_override": "FAST / NORMAL / SLOW (選填，供2D物理引擎重算)",\n'
+        '      "tactical_overrides": [{"no": 6, "early_shift": -1.5, "pref_lane": 1, "finish_adj": -0.05, "note": "搶放貼欄"}],\n'
         '      "script_tag": "觸發劇本",\n'
         '      "core_horse_numbers": [核心推介馬號整數陣列，2至3匹],\n'
         '      "bet_mode": "建議投注陣式",\n'
@@ -1080,8 +1131,8 @@ def main():
         ai_by_rno: dict[str, dict] = {}
 
         if has_llm and (time.time() - llm_t0) < MAX_TOTAL_LLM_SECONDS:
-            batch_payload = [build_race_dossier_dict(q_res, w_latest, o_row) for _, q_res, o_row in chunk]
-            r_labels = ", ".join(f"R{rno}" for rno, _, _ in chunk)
+            batch_payload = [build_race_dossier_dict(q_res, w_latest, o_row) for _, _, q_res, o_row in chunk]
+            r_labels = ", ".join(f"R{rno}" for rno, _, _, _ in chunk)
             print(f"[AI 打包推理] 正在分析 {r_labels}（單次請求涵蓋 {len(chunk)} 場）...")
             batch_resp = call_llm_json(
                 full_sys_prompt,
@@ -1097,8 +1148,24 @@ def main():
                         ai_by_rno[k_clean] = v
             time.sleep(2.0)
 
-        for rno, q_res, o_row in chunk:
+        for rno, r_cards, q_res, o_row in chunk:
             ai_json = ai_by_rno.get(str(rno))
+            tac_fb = extract_tactical_feedback(ai_json)
+            if tac_fb:
+                q_res = analyze_race_quant(
+                    race_no=rno,
+                    r_cards=r_cards,
+                    horse_map=horse_map,
+                    runs_by_hid=runs_by_hid,
+                    trials_by_hid=trials_by_hid,
+                    std_lookup=std_lookup,
+                    weather_row=w_latest,
+                    odds_row=o_row,
+                    postmortem_rows=post_rows,
+                    target_date=target_date,
+                    tactical_overrides=tac_fb,
+                )
+                print(f"  └─ [R{rno} 戰術回饋重算] {q_res.get('mc_summary', {}).get('tactical_feedback', '')}")
             row_18 = assemble_18col_row(q_res, ai_json, o_row, now_str)
             generated_rows.append(row_18)
             print(f"第 {rno} 場分析完成：{row_18[4]} | {row_18[5]} | {row_18[10]}")

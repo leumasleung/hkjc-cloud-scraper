@@ -194,6 +194,16 @@ def cmd_dossier(args: argparse.Namespace) -> None:
         )
         print(f"QIN: {r.get('qin_top')}")
         print(f"QPL: {r.get('qpl_top')}")
+        ps = r.get("physics_summary")
+        if ps:
+            ev_txt = ", ".join(f"{e['pair']}(EV:{e['ev']}/Q:{e['q_odds']})" for e in (ps.get("top_ev_pairs") or [])[:3])
+            print(
+                f"PHYSICS: {ps.get('pace_mix', '-')} | "
+                f"高危熱:{ps.get('dangerous_fav') or '無'} | "
+                f"塞車風險:{'、'.join(ps.get('top_traffic_risks') or []) or '無'} | "
+                f"望空優選:{'、'.join(ps.get('best_clean_trips') or []) or '無'}"
+                + (f" | MC-EV:{ev_txt}" if ev_txt else "")
+            )
         for h in r.get("runners") or []:
             b = h.get("gemini_brief") or {}
             print(
@@ -201,6 +211,14 @@ def cmd_dossier(args: argparse.Namespace) -> None:
                 f"{h.get('jockey')}/{h.get('trainer')} | Gear:{h.get('gear')} | W:{h.get('win')} P:{h.get('pla')} | "
                 f"JT:{h.get('jockey_trial')} | {b.get('rating_trend', '')}"
             )
+            tp = h.get("trip_physics") or b.get("trip_physics")
+            if tp:
+                print(
+                    f"   Trip2D: 均末{tp.get('avg_last400','-')}s({tp.get('avg_speed_kmh','-')}km/h) | "
+                    f"走多路+{tp.get('extra_dist_m','-')}m({tp.get('extra_dist_sec','-')}s) 塞車+{tp.get('traffic_delay_sec','-')}s | "
+                    f"塞車{tp.get('boxed_in_pct','-')}% 外疊{tp.get('wide_trip_pct','-')}% 望空{tp.get('clean_trip_pct','-')}% | "
+                    f"MC W:{tp.get('mc_win_pct','-')}% Q:{tp.get('mc_top2_pct','-')}% P:{tp.get('mc_top3_pct','-')}% ({tp.get('tactic','')})"
+                )
             print(f"   Recs: {b.get('records', '-')}")
             if b.get("special_factors") or b.get("vet_summary"):
                 print(f"   Spec/Vet: {b.get('special_factors', '')} | {b.get('vet_summary', '')}")

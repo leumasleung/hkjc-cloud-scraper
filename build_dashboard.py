@@ -10,7 +10,10 @@ import gspread
 from gspread.utils import rowcol_to_a1
 
 from hkjc_quant import (
+    analyze_race_quant,
+    compute_empirical_standards,
     compute_weight_metrics,
+    infer_tactical_overrides_from_ai_row,
     is_awt_track,
     is_hv_track,
     norm_date,
@@ -444,6 +447,8 @@ def main():
         if hid:
             trials_by_hid.setdefault(hid, []).append(t)
 
+    std_lookup = compute_empirical_standards(std_rows, all_runs)
+
     latest_odds_by_race = {}
     latest_odds_time = ""
     for o in odds_rows:
@@ -549,11 +554,36 @@ def main():
         gemini_prob_map = parse_win_prob_ranks(a_row.get("AI勝率排名明細", ""))
         gemini_sim_map = parse_gemini_sim_400m(a_row.get("最後400米走位推演", ""))
 
+        q_res = None
+        q_by_hno = {}
+        try:
+            inferred_tac = infer_tactical_overrides_from_ai_row(a_row, r_cards)
+            q_res = analyze_race_quant(
+                race_no=rno,
+                r_cards=r_cards,
+                horse_map=horse_rows,
+                runs_by_hid=runs_by_hid,
+                trials_by_hid=trials_by_hid,
+                std_lookup=std_lookup,
+                weather_row=w_latest,
+                odds_row=o_row,
+                postmortem_rows=post_rows,
+                target_date=target_date,
+                tactical_overrides=inferred_tac,
+            )
+            q_by_hno = {str(x["hno"]): x for x in q_res["ranked_runners"]}
+        except Exception as e:
+            print(f"[警告] 第 {rno} 場 2D 物理模擬略過 ({e})")
+
         fb_prob_map, fb_sim_map = fallback_simulate_and_rank(
             r_cards=r_cards, runs_by_hid=runs_by_hid, trials_by_hid=trials_by_hid,
             focus_map=focus_map, win_map=win_map, dist=dist, course_code=course_label,
             pace_tag=pace_tag, std_400=std_400, wind_kmh=wind_kmh, going=going_str
         )
+        if q_res and not gemini_prob_map:
+            fb_prob_map = {**fb_prob_map, **parse_win_prob_ranks(q_res["q_col_str"])}
+        if q_res and not gemini_sim_map:
+            fb_sim_map = {**fb_sim_map, **parse_gemini_sim_400m(q_res["r_col_str"])}
 
         final_prob_map = {**fb_prob_map, **gemini_prob_map}
         final_sim_map = {**fb_sim_map, **gemini_sim_map}
@@ -566,6 +596,27 @@ def main():
             imp = hprof.get("進口類別(PP/PPG)", "")
             role_tag, role_note = focus_map.get(hno, ("一般", ""))
             p_info = final_prob_map.get(hno, {})
+
+            q_item = q_by_hno.get(hno)
+            trip_physics = None
+            if q_item and q_item.get("trip_sim"):
+                ts = q_item["trip_sim"]
+                trip_physics = {
+                    "avg_last400": ts["avg_last400"],
+                    "avg_speed_kmh": ts["avg_speed_kmh"],
+                    "norm_avg_last400": ts["norm_avg_last400"],
+                    "boxed_in_pct": ts["boxed_in_pct"],
+                    "wide_trip_pct": ts["wide_trip_pct"],
+                    "clean_trip_pct": ts["clean_trip_pct"],
+                    "extra_dist_m": ts["extra_dist_m"],
+                    "extra_dist_sec": ts["extra_dist_sec"],
+                    "traffic_delay_sec": ts["traffic_delay_sec"],
+                    "trip_loss_sec": ts["trip_loss_sec"],
+                    "mc_win_pct": ts["mc_win_pct"],
+                    "mc_top2_pct": ts["mc_top2_pct"],
+                    "mc_top3_pct": ts["mc_top3_pct"],
+                    "tactic": ts["tactic"],
+                }
 
             h_runs_list = runs_by_hid.get(hid, [])
             wt_metrics = compute_weight_metrics(rc.get("負磅"), rc.get("騎師", ""), h_runs_list)
@@ -608,6 +659,7 @@ def main():
                 "special_factors": rc.get("特別因素", ""),
                 "runs": last4_runs_brief,
                 "trials": trials_brief,
+                "trip_physics": trip_physics,
             }
 
             runners_ui.append({
@@ -635,8 +687,16 @@ def main():
                 "ai_win_rank": p_info.get("ai_win_rank"),
                 "ai_win_prob": p_info.get("ai_win_prob"),
                 "sim_400m": final_sim_map.get(hno),
+                "trip_physics": trip_physics,
                 "gemini_brief": gemini_brief,
             })
+
+        physics_summary = None
+        if q_res and q_res.get("mc_summary"):
+            physics_summary = {
+                **q_res["mc_summary"],
+                "pace_regime": q_res["pace_regime"],
+            }
 
         races_output.append({
             "race_no": rno,
@@ -664,6 +724,7 @@ def main():
             "qpl_top": qpl_top,
             "qin_all": qin_all_map,
             "qpl_all": qpl_all_map,
+            "physics_summary": physics_summary,
             "runners": runners_ui
         })
 

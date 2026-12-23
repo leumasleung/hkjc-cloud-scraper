@@ -43,6 +43,10 @@
       "status_label": "🟢 簡短判定標籤 (Gemini旗艦) / 🟡 簡短判定標籤 (Gemini旗艦) / 🔴 簡短判定標籤 (Gemini旗艦)",
       "geometry_tag": "完整場地與移欄幾何標籤",
       "pace_tag": "步速預判標籤",
+      "pace_override": "FAST 或 NORMAL 或 SLOW（選填：覆寫步速並觸發2D走位及300次蒙地卡羅重算）",
+      "tactical_overrides": [
+        {"no": 6, "early_shift": -1.5, "style_override": "領放", "pref_lane": 1, "finish_adj": -0.05, "note": "搶放貼欄"}
+      ],
       "script_tag": "觸發劇本 【Gemini旗艦鎖定】",
       "core_horse_numbers": [首選馬號, 次選馬號, 第三選馬號],
       "bet_mode": "3馬複式互串連贏Q (共3注) 或 1膽拖2腳 精選連贏Q (小注2注) 或 完全忍手不下注 (PASS)",
@@ -69,3 +73,4 @@
   }
 }
 ```
+> 註：`pace_override` 與 `tactical_overrides` 為選填（`early_shift`: `-3.5~+3.5` 負數代表更早搶前；`pref_lane`: `1~4`；`finish_adj`: `-0.35~+0.35` 秒）；寫入雲端時 `cloud_ai_analyst.py` 會自動把戰術意圖回饋入 `hkjc_quant.py` 的 2D 網格與蒙地卡羅引擎重算。

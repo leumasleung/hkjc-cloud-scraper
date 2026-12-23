@@ -1,0 +1,360 @@
+import sys
+import time
+import types
+import unittest
+
+try:
+    from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks
+except ModuleNotFoundError:
+    _ga = types.ModuleType("google.auth")
+    _go2 = types.ModuleType("google.oauth2")
+    _gsa = types.ModuleType("google.oauth2.service_account")
+    _g = types.ModuleType("google")
+    _g.auth = _ga
+    _g.oauth2 = _go2
+    _go2.service_account = _gsa
+    _gs = types.ModuleType("gspread")
+    _gu = types.ModuleType("gspread.utils")
+    _gu.rowcol_to_a1 = lambda r, c: f"A{r}"
+    _req = types.ModuleType("requests")
+    sys.modules.setdefault("google", _g)
+    sys.modules.setdefault("google.auth", _ga)
+    sys.modules.setdefault("google.oauth2", _go2)
+    sys.modules.setdefault("google.oauth2.service_account", _gsa)
+    sys.modules.setdefault("gspread", _gs)
+    sys.modules.setdefault("gspread.utils", _gu)
+    sys.modules.setdefault("requests", _req)
+    from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks
+
+from cloud_ai_analyst import assemble_18col_row, extract_tactical_feedback
+from hkjc_quant import (
+    analyze_race_quant,
+    build_2d_positional_grid,
+    compute_extra_distance_tax,
+    compute_last400_profile,
+    infer_tactical_overrides_from_ai_row,
+    normalize_tactical_overrides,
+    parse_rail_geometry,
+    solve_straight_traffic,
+)
+
+
+def _make_sample_runner(no: int, draw: int, style_pos: str, l400: str, win_odds: float, gear: str = "B"):
+    hid = f"HK_TEST_{no}"
+    card = {
+        "場次": "1",
+        "馬場欄位": 'HV (草地"C+3"賽道-向後移欄)',
+        "途程": "1650",
+        "班次": "第五班",
+        "馬號": str(no),
+        "horse_id": hid,
+        "馬名": f"測試馬{no}",
+        "原排檔": str(draw),
+        "實質檔位": str(draw),
+        "負磅": str(130 - no),
+        "騎師": "潘頓" if no % 2 == 1 else "鍾易禮 (-2)",
+        "配備": gear,
+        "晨操14日快操": "4",
+        "騎師親試": "是" if no <= 3 else "否",
+        "同場同程戰績": "5(1-1-1-0-2)",
+        "同程戰績": "6(1-1-1-0-3)",
+        "獸醫摘要": "",
+    }
+    prof = {
+        "horse_id": hid,
+        "進口類別(PP/PPG)": "PP",
+        "出生地/馬齡": "4歲",
+        "現時評分": "35",
+        "季初評分": "40",
+        "好地戰績": "5(1-1-1-0-2)",
+    }
+    runs = [
+        {
+            "horse_id": hid,
+            "場次": str(100 + no),
+            "馬場跑道": '跑馬地草地"C+3"',
+            "途程": "1650",
+            "班次": "第五班",
+            "掛牌": "好",
+            "名次": str(min(10, no)),
+            "實際負磅": str(128 - no),
+            "沿途走位": style_pos,
+            "完成時間": "1.40.20",
+            "完賽秒數": "100.20",
+            "末400秒數": l400,
+            "餘勢加速差": "0.20" if no <= 3 else "0.55",
+            "同場末400排名": str(no),
+            "配備": gear,
+            "競賽事件/備註": "無特別報告。",
+        },
+        {
+            "horse_id": hid,
+            "場次": str(50 + no),
+            "馬場跑道": '跑馬地草地"B"',
+            "途程": "1650",
+            "班次": "第五班",
+            "掛牌": "好",
+            "名次": "04",
+            "實際負磅": str(129 - no),
+            "沿途走位": style_pos,
+            "完成時間": "1.40.50",
+            "完賽秒數": "100.50",
+            "末400秒數": str(round(float(l400) + 0.35, 2)),
+            "餘勢加速差": "0.35",
+            "同場末400排名": "4",
+            "配備": gear,
+            "競賽事件/備註": "無特別報告。",
+        },
+    ]
+    return hid, card, prof, runs, win_odds
+
+
+class TestHkjcQuant2D(unittest.TestCase):
+    def test_compute_last400_profile_normal_and_unraced(self):
+        hid, card, prof, runs, _ = _make_sample_runner(1, 2, "4 4 4 2", "23.10", 5.0)
+        res = compute_last400_profile(runs, [], card, prof, {}, "HV_TURF", 1650, "第五班", 23.5)
+        self.assertEqual(res["sample_count"], 2)
+        self.assertAlmostEqual(res["raw_avg_last400"], round((23.10 + 23.45) / 2, 2), places=2)
+        self.assertAlmostEqual(res["avg_speed_kmh"], round((400.0 / 23.275) * 3.6, 1), places=1)
+        self.assertGreaterEqual(res["last400_std"], 0.18)
+        self.assertLessEqual(res["last400_std"], 0.55)
+
+        # 慢步速修正驗證：完賽秒數明顯慢於標準時應加罰避免假快末段
+        slow_runs = [dict(runs[0], 完賽秒數="103.00")]
+        std_lookup = {("HV_TURF", 1650, "第五班"): {"std_sec": 100.0, "std_400": 23.5}}
+        slow_res = compute_last400_profile(slow_runs, [], card, prof, std_lookup, "HV_TURF", 1650, "第五班", 23.5)
+        fast_runs = [dict(runs[0], 完賽秒數="100.00")]
+        fast_res = compute_last400_profile(fast_runs, [], card, prof, std_lookup, "HV_TURF", 1650, "第五班", 23.5)
+        self.assertGreater(slow_res["norm_avg_last400"], fast_res["norm_avg_last400"])
+
+        # 初出馬安全退回
+        unraced = compute_last400_profile([], [], card, prof, {}, "HV_TURF", 1650, "第五班", 23.5)
+        self.assertEqual(unraced["sample_count"], 0)
+        self.assertAlmostEqual(unraced["last400_std"], 0.45, places=2)
+
+    def test_build_2d_grid_mutual_exclusion_and_wide_detection(self):
+        geom = parse_rail_geometry('HV (草地"C"賽道-向後移欄)', "", 1200)
+        runners_state = [
+            {"hno": "1", "draw": 1, "style": "領放", "avg_early_pos": 1.2, "avg_turn_pos": 1.2, "slow_gate_freq": 0.0},
+            {"hno": "2", "draw": 2, "style": "跟前", "avg_early_pos": 1.8, "avg_turn_pos": 1.8, "slow_gate_freq": 0.0},
+            {"hno": "3", "draw": 9, "style": "跟前", "avg_early_pos": 2.0, "avg_turn_pos": 2.0, "slow_gate_freq": 0.0},
+            {"hno": "4", "draw": 2, "style": "後追", "avg_early_pos": 5.5, "avg_turn_pos": 5.5, "slow_gate_freq": 0.0},
+            {"hno": "5", "draw": 7, "style": "居中", "avg_early_pos": 5.6, "avg_turn_pos": 5.6, "slow_gate_freq": 0.0},
+        ]
+        grid = build_2d_positional_grid(runners_state, geom, 1200, "NORMAL")
+        slots = [(v["band_idx"], v["lane_slot"]) for v in grid.values()]
+        self.assertEqual(len(slots), len(set(slots)), "2D grid slots must be mutually exclusive")
+        # 3號外檔跟前且內側有2匹更快馬匹頂住，應被迫走外疊無遮擋
+        self.assertTrue(grid["3"]["wide_no_cover"])
+        self.assertGreaterEqual(grid["3"]["lane_400"], 3.0)
+
+    def test_solve_straight_traffic_boxed_in_vs_clear(self):
+        geom = parse_rail_geometry('HV (草地"C+3"賽道-向後移欄)', "", 1650)
+        runners_by_hno = {
+            "1": {"hno": "1", "draw": 1, "style": "領放", "slow_gate_freq": 0.0},
+            "2": {"hno": "2", "draw": 2, "style": "居中", "slow_gate_freq": 0.0},
+            "3": {"hno": "3", "draw": 6, "style": "跟前", "slow_gate_freq": 0.0},
+        }
+        grid_boxed = {
+            "1": {"hno": "1", "p_idx": 0, "pos_400m": 0.0, "lane_400": 1.0, "horse_ahead_hno": None, "ahead_gap": None, "outer_blocker_hno": "3", "inner_blocked": True, "wide_no_cover": False, "outer_faster_cnt": 0},
+            "2": {"hno": "2", "p_idx": 1, "pos_400m": 0.9, "lane_400": 1.0, "horse_ahead_hno": "1", "ahead_gap": 0.9, "outer_blocker_hno": "3", "inner_blocked": True, "wide_no_cover": False, "outer_faster_cnt": 1},
+            "3": {"hno": "3", "p_idx": 2, "pos_400m": 1.1, "lane_400": 2.0, "horse_ahead_hno": None, "ahead_gap": None, "outer_blocker_hno": None, "inner_blocked": True, "wide_no_cover": False, "outer_faster_cnt": 0},
+        }
+        l400_map = {"1": 24.6, "2": 23.1, "3": 23.8}
+        res_boxed = solve_straight_traffic(grid_boxed, l400_map, runners_by_hno, geom, 1650, "好地", False)
+        self.assertTrue(res_boxed["2"]["is_boxed_in"])
+        self.assertGreaterEqual(res_boxed["2"]["traffic_delay"], 0.17)
+
+        grid_clear = {k: dict(v) for k, v in grid_boxed.items()}
+        grid_clear["2"]["outer_blocker_hno"] = None
+        res_clear = solve_straight_traffic(grid_clear, l400_map, runners_by_hno, geom, 1650, "好地", False)
+        self.assertFalse(res_clear["2"]["is_boxed_in"])
+        self.assertLessEqual(res_clear["2"]["traffic_delay"], 0.09)
+
+    def test_extra_distance_tax_curve_vs_straight_and_worked_back(self):
+        hv_wb = parse_rail_geometry('HV (草地"C"賽道-向後移欄)', "", 1650)
+        hv_std = dict(hv_wb, worked_back=False)
+        st_1000 = parse_rail_geometry('ST (草地"A"賽道)', "", 1000)
+
+        m_hv, _ = compute_extra_distance_tax(3.0, 3.5, False, hv_wb, 1650, "好地", {}, 9)
+        m_st1000, _ = compute_extra_distance_tax(6.5, 6.8, False, st_1000, 1000, "好地", {}, 12)
+        self.assertGreater(m_hv, m_st1000)
+
+        m_wb_cov, _ = compute_extra_distance_tax(3.0, 3.5, True, hv_wb, 1650, "好地", {}, 9)
+        m_nowb_cov, _ = compute_extra_distance_tax(3.0, 3.5, True, hv_std, 1650, "好地", {}, 9)
+        self.assertLess(m_wb_cov, m_nowb_cov)
+
+    def test_analyze_race_quant_reproducible_schema_and_perf(self):
+        styles = [
+            "1 1 1 2", "2 2 2 3", "3 3 2 1", "4 4 3 4",
+            "5 5 4 2", "6 6 5 5", "7 7 6 3", "8 8 7 6",
+            "9 9 8 7", "10 10 9 8", "11 11 10 9", "12 12 11 10",
+        ]
+        draws = [1, 3, 2, 10, 6, 8, 12, 4, 5, 7, 9, 11]
+        l400s = ["24.30", "23.80", "23.30", "23.70", "23.20", "23.60", "23.10", "23.90", "24.00", "24.10", "24.20", "24.50"]
+        odds = [6.5, 9.0, 4.2, 14.0, 5.5, 11.0, 4.8, 18.0, 22.0, 28.0, 35.0, 45.0]
+
+        r_cards, horse_map, runs_by_hid, trials_by_hid = [], {}, {}, {}
+        win_pairs, qin_pairs, qpl_pairs = [], [], []
+        for idx in range(12):
+            no = idx + 1
+            hid, card, prof, runs, w_odds = _make_sample_runner(no, draws[idx], styles[idx], l400s[idx], odds[idx])
+            r_cards.append(card)
+            horse_map[hid] = prof
+            runs_by_hid[hid] = runs
+            trials_by_hid[hid] = []
+            win_pairs.append(f"{no}:{w_odds}")
+        for a in range(1, 13):
+            for b in range(a + 1, 13):
+                qv = round(max(6.0, odds[a - 1] * odds[b - 1] * 0.45), 1)
+                qin_pairs.append(f"{a}-{b}:{qv}")
+                qpl_pairs.append(f"{a}-{b}:{round(max(2.5, qv * 0.36), 1)}")
+
+        odds_row = {
+            "獨贏賠率(WIN)": " | ".join(win_pairs),
+            "位置賠率(PLA)": "",
+            "連贏完整矩陣(QIN_ALL)": " | ".join(qin_pairs),
+            "位置Q完整矩陣(QPL_ALL)": " | ".join(qpl_pairs),
+            "熱門變動與落飛提示": "基準快照",
+        }
+        weather_row = {"草地掛牌": "好地", "直路風向風速": "西南偏南 風速6km/h (陣風8km/h)"}
+
+        t0 = time.perf_counter()
+        res1 = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23")
+        elapsed = time.perf_counter() - t0
+        res2 = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23")
+
+        self.assertLess(elapsed, 0.5, f"12-runner 300x MC took too long: {elapsed:.3f}s")
+        self.assertEqual(res1["q_col_str"], res2["q_col_str"])
+        self.assertEqual(res1["r_col_str"], res2["r_col_str"])
+
+        prob_sum = sum(x["ai_win_prob"] for x in res1["ranked_runners"])
+        self.assertAlmostEqual(prob_sum, 100.0, delta=0.1)
+
+        parsed_q = parse_win_prob_ranks(res1["q_col_str"])
+        parsed_r = parse_gemini_sim_400m(res1["r_col_str"])
+        self.assertEqual(len(parsed_q), 12)
+        self.assertEqual(len(parsed_r), 12)
+        for hno, q_info in parsed_q.items():
+            self.assertEqual(q_info["ai_win_rank"], parsed_r[hno]["sim_rank"])
+
+    def _build_fixture_field(self):
+        styles = [
+            "1 1 1 2", "2 2 2 3", "3 3 2 1", "4 4 3 4",
+            "5 5 4 2", "6 6 5 5", "7 7 6 3", "8 8 7 6",
+        ]
+        draws = [1, 3, 2, 8, 6, 7, 4, 5]
+        l400s = ["24.30", "23.80", "23.30", "23.70", "23.20", "23.60", "23.40", "23.90"]
+        odds = [6.5, 9.0, 4.2, 14.0, 5.5, 11.0, 4.8, 18.0]
+        r_cards, horse_map, runs_by_hid, trials_by_hid = [], {}, {}, {}
+        win_pairs, qin_pairs, qpl_pairs = [], [], []
+        for idx in range(8):
+            no = idx + 1
+            hid, card, prof, runs, w_odds = _make_sample_runner(no, draws[idx], styles[idx], l400s[idx], odds[idx])
+            r_cards.append(card)
+            horse_map[hid] = prof
+            runs_by_hid[hid] = runs
+            trials_by_hid[hid] = []
+            win_pairs.append(f"{no}:{w_odds}")
+        for a in range(1, 9):
+            for b in range(a + 1, 9):
+                qv = round(max(6.0, odds[a - 1] * odds[b - 1] * 0.45), 1)
+                qin_pairs.append(f"{a}-{b}:{qv}")
+                qpl_pairs.append(f"{a}-{b}:{round(max(2.5, qv * 0.36), 1)}")
+        odds_row = {
+            "獨贏賠率(WIN)": " | ".join(win_pairs),
+            "位置賠率(PLA)": "",
+            "連贏完整矩陣(QIN_ALL)": " | ".join(qin_pairs),
+            "位置Q完整矩陣(QPL_ALL)": " | ".join(qpl_pairs),
+            "熱門變動與落飛提示": "基準快照",
+        }
+        weather_row = {"草地掛牌": "好地", "直路風向風速": "西南偏南 風速6km/h (陣風8km/h)"}
+        return r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row
+
+    def test_tactical_overrides_recompute_pace_grid_and_mc(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        base = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23")
+        tac = {
+            "pace_override": "FAST",
+            "tactical_overrides": [
+                {"no": 6, "early_shift": -3.0, "style_override": "領放", "pref_lane": 1, "finish_adj": -0.10, "note": "搶放:貼欄||試閘快"},
+                {"no": 3, "early_shift": 2.0, "style_override": "居中", "pref_lane": 3, "finish_adj": 0.08, "note": "留後望空"},
+            ],
+        }
+        ov1 = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23", tactical_overrides=tac)
+        ov2 = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23", tactical_overrides=tac)
+
+        self.assertEqual(ov1["pace_regime"], "FAST")
+        self.assertIn("已套用AI戰術修正", ov1["mc_summary"]["tactical_feedback"])
+        self.assertEqual(ov1["q_col_str"], ov2["q_col_str"])
+        self.assertEqual(ov1["r_col_str"], ov2["r_col_str"])
+        self.assertAlmostEqual(sum(x["ai_win_prob"] for x in ov1["ranked_runners"]), 100.0, delta=0.1)
+
+        base_6 = next(x for x in base["ranked_runners"] if x["hno"] == "6")
+        ov_6 = next(x for x in ov1["ranked_runners"] if x["hno"] == "6")
+        self.assertLess(ov_6["pos_400m"], base_6["pos_400m"])
+        self.assertEqual(ov_6["lane_400"], 1.0)
+        self.assertNotIn(":", ov_6["tactic"])
+        self.assertNotIn("||", ov_6["tactic"])
+
+        parsed_q = parse_win_prob_ranks(ov1["q_col_str"])
+        parsed_r = parse_gemini_sim_400m(ov1["r_col_str"])
+        self.assertEqual(len(parsed_q), 8)
+        self.assertEqual(len(parsed_r), 8)
+
+    def test_extract_tactical_feedback_and_assemble_18col_row(self):
+        norm_dict = normalize_tactical_overrides({
+            "pace_override": "偏快步速",
+            "tactical_overrides": {"6": {"early_shift": -9.0, "pref_lane": 9, "finish_adj": -1.0, "note": "極端限幅:測試||OK"}},
+        })
+        self.assertEqual(norm_dict["pace_override"], "FAST")
+        self.assertEqual(norm_dict["by_hno"]["6"]["early_shift"], -3.5)
+        self.assertEqual(norm_dict["by_hno"]["6"]["pref_lane"], 4)
+        self.assertEqual(norm_dict["by_hno"]["6"]["finish_adj"], -0.35)
+        self.assertNotIn(":", norm_dict["by_hno"]["6"]["note"])
+        self.assertNotIn("||", norm_dict["by_hno"]["6"]["note"])
+
+        self.assertIsNone(extract_tactical_feedback({"status": "PASS"}))
+        ai_json = {
+            "status": "ACTION",
+            "status_label": "建議出擊",
+            "pace_override": "NORMAL",
+            "tactical_overrides": [{"no": 6, "early_shift": -1.5, "pref_lane": 1, "note": "貼欄跟前"}],
+            "core_horse_numbers": [3, 5, 7],
+            "core_reasons": ["① 測試", "【單邊檔位自檢】ok"],
+        }
+        tac_fb = extract_tactical_feedback(ai_json)
+        self.assertIsNotNone(tac_fb)
+
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        q_res = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23", tactical_overrides=tac_fb)
+        row_18 = assemble_18col_row(q_res, ai_json, odds_row, "2026-12-23 01:00", is_flagship_gemini=True)
+        self.assertEqual(len(row_18), 18)
+        self.assertIn("【Gemini旗艦鎖定】", row_18[8])
+        pq = parse_win_prob_ranks(row_18[16])
+        pr = parse_gemini_sim_400m(row_18[17])
+        self.assertEqual(len(pq), 8)
+        self.assertEqual(len(pr), 8)
+        for hno, q_info in pq.items():
+            self.assertEqual(q_info["ai_win_rank"], pr[hno]["sim_rank"])
+
+    def test_infer_tactical_overrides_from_ai_row(self):
+        self.assertIsNone(infer_tactical_overrides_from_ai_row({}))
+        self.assertIsNone(infer_tactical_overrides_from_ai_row(None))
+
+        r_cards = [{"途程": "1650", "馬場欄位": 'HV (草地"C+3"賽道-向後移欄)'}]
+        a_row = {
+            "步速預判標籤": "正常偏快步速",
+            "判定標籤": "🟢 建議出擊 (Gemini旗艦)",
+            "觸發劇本": "劇本2 【Gemini旗艦鎖定】",
+            "最後400米走位推演": "6:0.0:1.0:1.2:23.8:1:0.0:貼欄 || 9:2.4:2.8:3.4:23.2:2:0.5:外疊",
+        }
+        inferred = infer_tactical_overrides_from_ai_row(a_row, r_cards)
+        self.assertIsNotNone(inferred)
+        self.assertEqual(inferred["pace_override"], "FAST")
+        lanes = {x["no"]: x["pref_lane"] for x in inferred["tactical_overrides"]}
+        self.assertEqual(lanes, {6: 1, 9: 3})
+
+
+if __name__ == "__main__":
+    unittest.main()
