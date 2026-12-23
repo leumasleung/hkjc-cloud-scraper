@@ -59,6 +59,106 @@ def extract_tactical_feedback(ai_json: dict | None) -> dict | None:
         return None
     return tac_raw
 
+
+def _parse_hkt_dt(raw: str) -> datetime | None:
+    txt = str(raw or "").replace("HKT", "").strip()
+    if not txt:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M"):
+        try:
+            return datetime.strptime(txt, fmt).replace(tzinfo=HKT)
+        except ValueError:
+            continue
+    return None
+
+
+def _infer_r1_dt(target_date: str, weather_rows: list[dict]) -> datetime | None:
+    best_cap: datetime | None = None
+    best_r1: datetime | None = None
+    for row in weather_rows or []:
+        if norm_date(row.get("賽日")) != target_date:
+            continue
+        cap_dt = _parse_hkt_dt(row.get("擷取時間(HKT)", ""))
+        mins_raw = str(row.get("距首場開賽(分鐘)", "")).strip()
+        if not cap_dt or not mins_raw:
+            continue
+        try:
+            mins_val = float(mins_raw)
+        except ValueError:
+            continue
+        if best_cap is None or cap_dt >= best_cap:
+            best_cap = cap_dt
+            best_r1 = cap_dt + timedelta(minutes=int(round(mins_val)))
+    return best_r1
+
+
+def resolve_schedule_decision(
+    slot: str,
+    now_hkt: datetime,
+    card_dates: list[str],
+    weather_rows: list[dict],
+    ai_rows: list[dict],
+) -> tuple[str, str]:
+    """自動偵測賽日（不限星期幾，兼容假期日/夜賽）並分流輕量 weather_light / 關鍵窗口 AI / skip。"""
+    today_hkt = now_hkt.strftime("%Y/%m/%d")
+    yesterday_hkt = (now_hkt - timedelta(days=1)).strftime("%Y/%m/%d")
+    is_today_raceday = any(norm_date(d) == today_hkt for d in (card_dates or []))
+    is_yesterday_raceday = any(norm_date(d) == yesterday_hkt for d in (card_dates or []))
+
+    r1_dt = _infer_r1_dt(today_hkt, weather_rows)
+    mins_to_r1 = ((r1_dt - now_hkt).total_seconds() / 60.0) if r1_dt else None
+
+    if slot == "prerace_am":
+        return ("prerace", "每日早間全庫同步與初盤分析")
+
+    if slot == "prerace_pm":
+        if not is_today_raceday:
+            return ("prerace", "非賽日傍晚同步下期排位與開盤")
+        if mins_to_r1 is not None and -320 <= mins_to_r1 <= 140:
+            return ("weather_light", "賽日比賽窗口內改走輕量純天氣＋賠率")
+        return ("skip", "賽日已完場或非傍晚開賽，略過重複 prerace")
+
+    if slot == "poll":
+        if not is_today_raceday:
+            return ("skip", "今日非賽日，跳過輪詢")
+        if mins_to_r1 is not None:
+            if mins_to_r1 > 140:
+                return ("skip", f"距首場尚餘 {int(mins_to_r1)} 分鐘（早於開跑前2小時窗口），跳過")
+            if mins_to_r1 < -320:
+                return ("skip", "當日賽事已逾完場窗口，交由 postrace 處理")
+
+        latest_ai_dt: datetime | None = None
+        for a in ai_rows or []:
+            if norm_date(a.get("賽日")) != today_hkt:
+                continue
+            dt_a = _parse_hkt_dt(a.get("更新時間(HKT)", ""))
+            if dt_a and (latest_ai_dt is None or dt_a > latest_ai_dt):
+                latest_ai_dt = dt_a
+        mins_since_ai = ((now_hkt - latest_ai_dt).total_seconds() / 60.0) if latest_ai_dt else None
+
+        if mins_to_r1 is not None and 50 <= mins_to_r1 <= 140 and (mins_since_ai is None or mins_since_ai >= 55):
+            return ("weather", f"開跑前決策窗口(距首場{int(mins_to_r1)}分)：更新天氣賠率＋AI補位(鎖定場不覆寫)")
+        if mins_to_r1 is not None and -300 <= mins_to_r1 <= -70 and (mins_since_ai is None or mins_since_ai >= 55):
+            return ("weather", f"賽中滾動覆盤窗口(開跑後{abs(int(mins_to_r1))}分)：更新天氣賠率賽果＋滾動覆盤")
+        return ("weather_light", "輕量模式：僅更新最新天氣、賠率與網頁（免跑AI）")
+
+    if slot == "postrace_day":
+        if not is_today_raceday:
+            return ("skip", "今日非賽日，跳過日賽賽後入庫")
+        if mins_to_r1 is not None and mins_to_r1 > -240:
+            return ("skip", f"今日為夜賽(距首場{int(mins_to_r1)}分)，略過日賽賽後入庫")
+        return ("postrace", "日賽完場總入庫與全日覆盤")
+
+    if slot == "postrace_night":
+        if not is_yesterday_raceday:
+            return ("skip", "昨日非賽日，跳過夜賽賽後入庫")
+        y_r1_dt = _infer_r1_dt(yesterday_hkt, weather_rows)
+        if y_r1_dt is not None and y_r1_dt.hour < 16:
+            return ("skip", "昨日為日賽（已於19:45歸檔），略過夜賽賽後入庫")
+        return ("postrace", "夜賽完場總入庫與全日覆盤")
+
+    return ("skip", f"未知排程 slot={slot}，略過")
+
 try:
     from dotenv import load_dotenv
 
@@ -815,8 +915,26 @@ def main():
     parser.add_argument("--include-finished", action="store_true", help="允許重算已完賽場次（僅供回測）")
     parser.add_argument("--dry-run", action="store_true", help="只預覽分析結果，不寫回 Google Sheets")
     parser.add_argument("--check-raceday", action="store_true", help="快速檢查今日 HKT 是否為活躍賽日 (輸出 yes/no)")
+    parser.add_argument("--resolve-schedule", default="", help="依排程 slot 動態回傳執行模式 (prerace/weather/weather_light/postrace/skip)")
     parser.add_argument("--import-gemini", action="store_true", help="匯入手機 Gemini App JSON 寫回 Google Sheets")
     args = parser.parse_args()
+
+    if args.resolve_schedule:
+        slot = args.resolve_schedule.strip()
+        now_hkt = datetime.now(HKT)
+        try:
+            ss_chk = connect_spreadsheet()
+            card_dates = ss_chk.worksheet("當日排位與晨操").col_values(2)[1:80]
+            _, w_rows_chk = read_sheet_records(ss_chk, "天氣與跑道監測")
+            _, ai_rows_chk = read_sheet_records(ss_chk, AI_SHEET_TITLE)
+            mode_out, reason = resolve_schedule_decision(slot, now_hkt, card_dates, w_rows_chk, ai_rows_chk)
+            print(f"[智能排程] slot={slot} | {now_hkt.strftime('%Y-%m-%d %H:%M HKT')} -> {mode_out} ({reason})", file=sys.stderr)
+            print(mode_out)
+        except Exception as e:
+            fallback = "prerace" if slot.startswith("prerace") else ("weather_light" if slot == "poll" else "skip")
+            print(f"[智能排程] 讀取狀態異常，採安全模式 {fallback}: {e}", file=sys.stderr)
+            print(fallback)
+        return
 
     if args.check_raceday:
         today_hkt = datetime.now(HKT).strftime("%Y/%m/%d")

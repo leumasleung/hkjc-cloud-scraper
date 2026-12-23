@@ -2,29 +2,33 @@ name: HKJC 賽馬資料庫雲端全自動抓取與儀表板更新
 
 on:
   schedule:
-    # 1. prerace 全庫同步 + 雲端 AI 預判：每日 HKT 08:15、11:15、17:15 (UTC 00:15, 03:15, 09:15)
-    - cron: '15 0,3,9 * * *'
+    # 1. 每日早間全庫同步 (HKT 08:30 / UTC 00:30｜非賽日與賽日均同步當日排位、初盤與天氣)
+    - cron: '30 0 * * *'
 
-    # 2. 賽日每 30 分鐘同步天氣、開盤/臨場賠率、賽中完場賽果 + 雲端 AI 滾動覆盤與重算 + 網頁更新
+    # 2. 每日傍晚同步 (HKT 18:30 / UTC 10:30｜非賽日抓下期排位開盤；賽日自動分流為輕量或跳過)
+    - cron: '30 10 * * *'
+
+    # 3. 賽日「開跑前2小時至完場」每30分鐘輪詢 (HKT 10:20-23:20 / UTC 02:20-15:20｜非賽日與窗口外2秒跳過；預設輕量純天氣+賠率)
     - cron: '20,50 2-14 * * *'
-    - cron: '20 1,15 * * *'
+    - cron: '20 15 * * *'
 
-    # 3. 每日兩次賽後總入庫與全日覆盤歸檔 (HKT 19:45 日賽 / 00:20 夜賽)
+    # 4. 賽後總入庫與全日覆盤 (HKT 19:45 日賽 / 00:20 夜賽｜自動判斷日/夜賽與非賽日跳過)
     - cron: '45 11 * * *'
     - cron: '20 16 * * *'
 
   workflow_dispatch:
     inputs:
       run_mode:
-        description: '執行模式 (ai_only=雲端AI分析+更新網頁 / import_gemini=貼上手機Gemini回覆寫入雲端 / full=爬蟲+AI+網頁 / weather=天氣+賠率+AI / prerace=賽前同步+AI / postrace=賽後入庫+總覆盤 / build_html=僅更新網頁)'
+        description: '執行模式 (weather_light=輕量純天氣+賠率 / weather=天氣+賠率+AI / ai_only=雲端AI分析 / import_gemini=寫入旗艦Gemini並鎖定 / prerace=賽前全庫同步 / postrace=賽後入庫+覆盤 / build_html=僅更新網頁 / full=全庫+AI)'
         required: true
-        default: 'ai_only'
+        default: 'weather_light'
         type: choice
         options:
+          - weather_light
+          - weather
           - ai_only
           - import_gemini
           - full
-          - weather
           - odds
           - prerace
           - postrace
@@ -82,7 +86,7 @@ jobs:
       - name: 安裝 Python 依賴套件
         run: pip install -r requirements.txt
 
-      - name: 判定本次排程或手動執行模式與非賽日快速節流
+      - name: 智能排程與非賽日快速節流
         id: resolve_mode
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
@@ -92,45 +96,60 @@ jobs:
         run: |
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             MODE="${INPUT_MODE}"
-          elif [ "${SCHED_EXPR}" = "15 0,3,9 * * *" ]; then
-            MODE="prerace"
-          elif [ "${SCHED_EXPR}" = "20,50 2-14 * * *" ] || [ "${SCHED_EXPR}" = "20 1,15 * * *" ]; then
-            MODE="weather"
-          elif [ "${SCHED_EXPR}" = "45 11 * * *" ] || [ "${SCHED_EXPR}" = "20 16 * * *" ]; then
-            MODE="postrace"
           else
-            MODE="build_html"
+            if [ "${SCHED_EXPR}" = "30 0 * * *" ]; then
+              SLOT="prerace_am"
+            elif [ "${SCHED_EXPR}" = "30 10 * * *" ]; then
+              SLOT="prerace_pm"
+            elif [ "${SCHED_EXPR}" = "20,50 2-14 * * *" ] || [ "${SCHED_EXPR}" = "20 15 * * *" ]; then
+              SLOT="poll"
+            elif [ "${SCHED_EXPR}" = "45 11 * * *" ]; then
+              SLOT="postrace_day"
+            elif [ "${SCHED_EXPR}" = "20 16 * * *" ]; then
+              SLOT="postrace_night"
+            else
+              SLOT="poll"
+            fi
+            MODE=$(python cloud_ai_analyst.py --resolve-schedule "${SLOT}" | tail -n 1 | tr -d '\r\n ')
           fi
 
-          # 非賽日快速檢查：排程觸發 weather 模式時，先向 Google Sheets 檢查今日是否為賽日，非賽日免裝 Chromium 直接跳過
           NEED_BROWSER="true"
           RUN_AI="true"
-          if [ "${MODE}" = "build_html" ]; then
+          FORCE_W="0"
+          SCRAPER_MODE="${MODE}"
+
+          if [ "${MODE}" = "skip" ]; then
+            NEED_BROWSER="false"
+            RUN_AI="false"
+          elif [ "${MODE}" = "build_html" ]; then
             NEED_BROWSER="false"
             RUN_AI="false"
           elif [ "${MODE}" = "ai_only" ] || [ "${MODE}" = "import_gemini" ]; then
             NEED_BROWSER="false"
             RUN_AI="true"
-          elif [ "${EVENT_NAME}" = "schedule" ] && [ "${MODE}" = "weather" ]; then
-            IS_RACEDAY=$(python cloud_ai_analyst.py --check-raceday | tail -n 1 | tr -d '\r\n ')
-            if [ "${IS_RACEDAY}" = "no" ]; then
-              echo "今日非活躍賽日，快速跳過每 30 分鐘 Chromium 安裝與天氣輪詢。"
-              NEED_BROWSER="false"
-              RUN_AI="false"
-              MODE="skip"
-            fi
-          fi
-
-          SCRAPER_MODE="${MODE}"
-          if [ "${MODE}" = "full" ]; then
+          elif [ "${MODE}" = "weather_light" ]; then
+            NEED_BROWSER="true"
+            RUN_AI="false"
+            SCRAPER_MODE="weather"
+            FORCE_W="1"
+          elif [ "${MODE}" = "weather" ]; then
+            NEED_BROWSER="true"
+            RUN_AI="true"
+            SCRAPER_MODE="weather"
+            FORCE_W="1"
+          elif [ "${MODE}" = "full" ]; then
             SCRAPER_MODE="prerace"
+            FORCE_W="1"
+          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            FORCE_W="1"
           fi
 
           echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
           echo "scraper_mode=${SCRAPER_MODE}" >> "$GITHUB_OUTPUT"
           echo "need_browser=${NEED_BROWSER}" >> "$GITHUB_OUTPUT"
           echo "run_ai=${RUN_AI}" >> "$GITHUB_OUTPUT"
-          echo "Resolved MODE=${MODE} | SCRAPER_MODE=${SCRAPER_MODE} | NEED_BROWSER=${NEED_BROWSER} | RUN_AI=${RUN_AI}"
+          echo "force_weather=${FORCE_W}" >> "$GITHUB_OUTPUT"
+          echo "Resolved MODE=${MODE} | SCRAPER_MODE=${SCRAPER_MODE} | NEED_BROWSER=${NEED_BROWSER} | RUN_AI=${RUN_AI} | FORCE_W=${FORCE_W}"
 
       - name: 安裝 Chromium 無頭瀏覽器 (僅爬蟲模式且活躍賽日需要)
         if: steps.resolve_mode.outputs.need_browser == 'true'
@@ -142,7 +161,7 @@ jobs:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           RACE_DATE: ${{ github.event.inputs.race_date || '' }}
           RACECOURSE: ${{ github.event.inputs.racecourse || '' }}
-          FORCE_WEATHER: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          FORCE_WEATHER: ${{ steps.resolve_mode.outputs.force_weather }}
           RUN_MODE: ${{ steps.resolve_mode.outputs.scraper_mode }}
         run: python scraper.py
 

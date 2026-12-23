@@ -274,7 +274,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_trig = sub.add_parser("trigger", help="觸發 GitHub Actions 爬蟲或建置任務")
-    p_trig.add_argument("--mode", required=True, choices=["weather", "prerace", "postrace", "build_html", "ai_only", "full"])
+    p_trig.add_argument("--mode", required=True, choices=["weather_light", "weather", "prerace", "postrace", "build_html", "ai_only", "full"])
     p_trig.add_argument("--races", default="", help="指定場次（選填）")
     p_trig.add_argument("--date", default="", help="指定賽日 YYYY/MM/DD（選填）")
     p_trig.add_argument("--force-ai", action="store_true", help="是否強制重算未鎖定場次")
