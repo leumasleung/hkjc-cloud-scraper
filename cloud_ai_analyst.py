@@ -530,6 +530,12 @@ def build_race_dossier_dict(q_res: dict, weather_row: dict, odds_row: dict) -> d
         "風勢": q_res["wind_env"]["wind_str"],
         "標準秒數(完賽/末400)": f"{q_res['std_sec']}s / {q_res['std_400']}s",
         "初出馬數": q_res["debutant_cnt"],
+        "賠率更新時間": (odds_row or {}).get("更新時間", "未標註"),
+        "單騎放頭警訊": (
+            "是（全場領放<=1匹且跟前<=2匹，嚴防前領偷襲）"
+            if q_res.get("lone_speed_mode")
+            else "否"
+        ),
         "場中覆盤": q_res["bias_state"],
         "前3熱門": (odds_row or {}).get("前3熱門(獨贏)", "未開盤"),
         "落飛異動": q_res["steam_raw"],
@@ -641,6 +647,9 @@ def assemble_18col_row(
         status = pe["status"]
     if q_res["debutant_cnt"] >= 4:
         status = "PASS"
+    if not is_flagship_gemini and pe["status"] == "PASS":
+        if any(k in pe["status_label"] for k in ("黑盒", "第五班混戰", "高塞車", "雙熱過熱", "極端壓盤")):
+            status = "PASS"
 
     picked_nums = [
         int(n) for n in ai_json.get("core_horse_numbers", [])
@@ -671,16 +680,36 @@ def assemble_18col_row(
                 if qv:
                     real_qs.append((f"{a}-{b}", qv))
 
+        runner_by_no = {int(x["hno"]): x for x in q_res["ranked_runners"]}
         if real_qs and status == "ACTION":
             avg_q = round(sum(v for _, v in real_qs) / len(real_qs), 1)
             min_q = min(v for _, v in real_qs)
             if avg_q < 10.5 or min_q < 5.5:
-                status = "MICRO"
+                hot_key = min(real_qs, key=lambda kv: kv[1])[0]
+                hot_set = {int(s) for s in hot_key.split("-")}
+                other_legs = [runner_by_no[n] for n in p3 if n not in hot_set and n in runner_by_no]
+                weak_cold = bool(
+                    min_q < 5.5
+                    and other_legs
+                    and all(
+                        ((x.get("trip_sim") or {}).get("mc_top2_pct", 0.0) < 12.0) and not x.get("is_steamer")
+                        for x in other_legs
+                    )
+                )
+                if weak_cold and not is_flagship_gemini:
+                    status = "PASS"
+                else:
+                    status = "MICRO"
 
-        icon = "🟢" if status == "ACTION" else "🟡"
+        icon = "🟢" if status == "ACTION" else ("🟡" if status == "MICRO" else "🔴")
         raw_lbl = str(ai_json.get("status_label") or pe["status_label"]).lstrip("🟢🟡🔴 ").strip()
         status_label = f"{icon} {raw_lbl}"
-        if status == "ACTION":
+        if status == "PASS":
+            bet_mode = "完全忍手不下注 (PASS)"
+            bet_combo = f"PASS（核心雙熱過熱且冷腳缺乏MC/落飛支撐，嚴守忍手）"
+            pool_math = f"實賠檢核：{' / '.join(f'{k}({v}倍)' for k, v in real_qs)}｜最低注 <5.5 倍且冷腳無值搏邊際"
+            pq_switch = "關閉"
+        elif status == "ACTION":
             ordered_p3 = sorted(p3)
             horses_txt = " 、 ".join(f"{n}號{name_by_hno.get(n, '')}" for n in ordered_p3)
             legs_inline = " / ".join(f"{k} Q {v}倍" for k, v in real_qs)
@@ -1205,6 +1234,10 @@ def main():
     batch_schema_prompt = (
         "你是《賽事深度分析師 v6.4 全雲端版》。請嚴格遵守系統規則（破除1-4檔機械鎖死、優先看預期實際走位、"
         "納入見習減磅真實+-磅、單邊檔位自檢、魔鬼代言人自檢、時間必須附帶掛牌與*場次），針對輸入的一或多場賽事量化簡報進行深度推理。\n"
+        "實戰覆盤四大紀律：① 五班混戰無絕對級數差／核心塞車率>=50%非單騎領放／核心雙熱Q<5.5倍且冷腳MC不足 → 直接 PASS 拒硬拆冷腳；"
+        "② 賠率快照距今逾 45 分鐘嚴禁把早盤落飛當臨場真飛；"
+        "③ 3馬複式宜採「1主核心＋1實戰好位/前領安全腳＋1價值/後上腳」，單騎放頭局禁止全選純後追；"
+        "④ 即使場中 🔴 偏移亦設上限，嚴禁踢走 2D MC 前三且臨場落飛的外檔強馬。\n"
         "請只輸出純 JSON 物件（不要加 Markdown 註解），頂層以場次編號字串為 key，格式如下：\n"
         "{\n"
         '  "races": {\n'

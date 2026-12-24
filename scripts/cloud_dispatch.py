@@ -15,6 +15,7 @@ Linux 容器／手機 App／Web 版 Remote Agent 執行：
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -22,6 +23,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+
+HKT = timezone(timedelta(hours=8))
 
 REPO = os.getenv("HKJC_GITHUB_REPO", "leumasleung/hkjc-cloud-scraper").strip()
 WORKFLOW_FILE = "hkjc_auto.yml"
@@ -178,6 +181,27 @@ def cmd_dossier(args: argparse.Namespace) -> None:
     )
     if meta.get("track_bias"):
         print("TRACK_BIAS: " + json.dumps(meta["track_bias"], ensure_ascii=False))
+
+    # 賠率新鮮度檢查（距今 >45 分鐘且非完場歸檔時主動警示）
+    now_hkt = datetime.now(HKT)
+    rdate_norm = str(meta.get("race_date", "")).replace("-", "/").strip()
+    today_hkt = now_hkt.strftime("%Y/%m/%d")
+    tb_note = str((meta.get("track_bias") or {}).get("override_note", ""))
+    odds_at = str(meta.get("odds_updated_at") or "").strip()
+    if rdate_norm == today_hkt and "全日完場歸檔" not in tb_note:
+        m_ts = re.search(r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})", odds_at)
+        if m_ts:
+            try:
+                odds_dt = datetime.strptime(m_ts.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=HKT)
+                mins_ago = int((now_hkt - odds_dt).total_seconds() // 60)
+                if mins_ago > 45:
+                    print(
+                        f"⚠️ [賠率過時警示] 最新賠率快照已逾 {mins_ago} 分鐘（{odds_at}），"
+                        "中後場分析前請先執行 python3 scripts/cloud_dispatch.py trigger --mode weather_light --wait "
+                        "刷新臨場賠率，嚴防「下午假落飛／臨場派貨」陷阱！"
+                    )
+            except ValueError:
+                pass
 
     races = data.get("races") or []
     avail = [int(r["race_no"]) for r in races if str(r.get("race_no", "")).isdigit()]

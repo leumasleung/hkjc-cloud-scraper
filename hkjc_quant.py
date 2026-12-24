@@ -1186,6 +1186,7 @@ def run_monte_carlo_sim(
     race_no: int,
     n_trials: int = 300,
     pref_lane_overrides: dict[str, int] | None = None,
+    lone_speed_mode: bool = False,
 ) -> dict:
     """執行確定性 300 次蒙地卡羅多步速劇本模擬，量化塞車風險率、外疊率、走多路耗時與配對機率。"""
     lane_sig = ",".join(f"{k}:{v}" for k, v in sorted((pref_lane_overrides or {}).items()))
@@ -1274,8 +1275,12 @@ def run_monte_carlo_sim(
             if wind_strong_hw:
                 wind_delta = 0.14 if not node["has_cover"] else 0.02
 
-            sigma = profile_map[hno]["last400_std"] * 0.62
-            val = base_adj_map[hno] + pace_delta + wind_delta + rng.gauss(0.0, sigma)
+            lone_bonus = 0.0
+            if lone_speed_mode and t_pace != "FAST":
+                lone_bonus = -0.09 if node["p_idx"] == 0 else (-0.05 if node["p_idx"] == 1 else 0.0)
+
+            sigma = max(0.28, profile_map[hno]["last400_std"] * 1.08)
+            val = base_adj_map[hno] + pace_delta + lone_bonus + wind_delta + rng.gauss(0.0, sigma)
             trial_l400[hno] = max(20.6, min(26.4, val))
 
         traf_map = solve_straight_traffic(
@@ -1305,7 +1310,7 @@ def run_monte_carlo_sim(
             sum_extra_s[hno] += extra_s
             sum_traf_s[hno] += tr["traffic_delay"]
 
-            t_tot = (node["pos_400m"] * 0.055) + trial_l400[hno] + extra_s + tr["traffic_delay"]
+            t_tot = (node["pos_400m"] * 0.095) + trial_l400[hno] + extra_s + tr["traffic_delay"]
             finish_list.append((t_tot, hno))
 
         finish_list.sort(key=lambda x: x[0])
@@ -1481,6 +1486,7 @@ def analyze_race_quant(
     # 第二輪：全場步速格局推演（依戰術覆寫後的跑法，若 AI 指定 pace_override 則直接採用）
     leaders = [rs for rs in runners_state if rs["style"] == "領放"]
     on_pacers = [rs for rs in runners_state if rs["style"] == "跟前"]
+    lone_speed_mode = (len(leaders) <= 1 and len(on_pacers) <= 2)
     if tac_cfg["pace_override"]:
         pace_regime = tac_cfg["pace_override"]
         pace_tag_map = {
@@ -1547,7 +1553,7 @@ def analyze_race_quant(
 
         # 2) 負磅物理折算 + 見習減磅動態 +-磅
         actual_wt = r["wt"]["actual_weight"]
-        adj += (actual_wt - 125.0) * 0.020
+        adj += (actual_wt - 125.0) * 0.013
         if r["wt"]["delta_vs_last"] is not None and r["wt"]["delta_vs_last"] <= -5:
             adj -= 0.06
             highlights.append(f"驟減{abs(r['wt']['delta_vs_last'])}磅({r['wt']['summary']})")
@@ -1633,7 +1639,7 @@ def analyze_race_quant(
         elif r["is_drifter"]:
             adj += 0.06
 
-        # 6) 步速錯配紅利 / 懲罰
+        # 6) 步速錯配紅利 / 懲罰（強化單騎放頭／前二位控制步速紅利）
         if pace_regime == "FAST":
             if st_name in ("居中", "後追"):
                 adj -= 0.10
@@ -1641,12 +1647,22 @@ def analyze_race_quant(
                 adj += 0.11
                 risks.append("快步速前領互燒消耗")
         elif pace_regime == "SLOW":
-            if p_idx <= 1:
-                adj -= 0.12
-                highlights.append("慢步速單騎順放賺形勢")
+            if p_idx == 0:
+                adj -= 0.16
+                highlights.append("單騎順放賺慢步速")
+            elif p_idx == 1:
+                adj -= 0.09
+                highlights.append("慢步速貼放佔先機")
             elif st_name == "後追":
                 adj += 0.11
                 risks.append("慢步速後追蝕形勢")
+        elif lone_speed_mode:
+            if p_idx == 0:
+                adj -= 0.12
+                highlights.append("單騎領放無人迫搶")
+            elif p_idx == 1:
+                adj -= 0.06
+                highlights.append("少前領貼放賺形勢")
 
         # 7) Gemini 戰術回饋修正（finish_adj + 簡短戰術標籤）
         tac_ov = tac_by_hno.get(hno) or {}
@@ -1665,6 +1681,25 @@ def analyze_race_quant(
             "highlights": highlights,
             "risks": risks,
         }
+
+    # 市場先驗收斂（Market-Anchored Prior Shrinkage）：防止純物理異常值令蒙地卡羅出現 0.0% / 66% 假極端
+    if base_adj_map:
+        vals_sorted = sorted(base_adj_map.values())
+        med_base = vals_sorted[len(vals_sorted) // 2]
+        has_market_pre = sum(1 for r in pre_runners if r["win_odds"]) >= max(3, len(pre_runners) // 2)
+        if has_market_pre and pre_runners:
+            mkt_raw_pre = [1.0 / max(1.20, r["win_odds"] or 45.0) for r in pre_runners]
+            mkt_sum_pre = sum(mkt_raw_pre) or 1.0
+            mkt_probs_pre = [v / mkt_sum_pre for v in mkt_raw_pre]
+            avg_mp = 1.0 / len(pre_runners)
+            for r, mp in zip(pre_runners, mkt_probs_pre):
+                hno = r["hno"]
+                mkt_offset = max(-0.32, min(0.38, -0.28 * math.log(max(0.01, mp / avg_mp))))
+                phys_clamped = max(med_base - 0.65, min(med_base + 0.85, base_adj_map[hno]))
+                base_adj_map[hno] = round(max(20.6, min(26.4, 0.78 * phys_clamped + 0.22 * (med_base + mkt_offset))), 3)
+        else:
+            for hno in list(base_adj_map.keys()):
+                base_adj_map[hno] = round(max(med_base - 0.65, min(med_base + 0.85, base_adj_map[hno])), 3)
 
     # 基準劇本直路塞車解析（供 Q/R 確定性輸出使用）
     nominal_traffic = solve_straight_traffic(
@@ -1686,6 +1721,7 @@ def analyze_race_quant(
         race_no=race_no,
         n_trials=300,
         pref_lane_overrides=pref_lane_overrides,
+        lone_speed_mode=lone_speed_mode,
     )
 
     quant_runners = []
@@ -1712,14 +1748,21 @@ def analyze_race_quant(
         risks = list(pm["risks"])
         adj = pm["adj"]
 
-        # 場中覆盤偏移平滑加權（依直路預期實際疊數 lane_fin 判定）
+        # 場中覆盤偏移平滑加權（依直路預期實際疊數 lane_fin 判定；設上限防止單邊封殺強勢外檔）
         if bias_state["active"]:
-            w_mult = 0.11 if bias_state["confidence"] == "🔴" else 0.06
+            w_mult = 0.08 if bias_state["confidence"] == "🔴" else 0.05
             if bias_state["favor_outer"] and lane_fin >= 2.8:
                 adj -= w_mult
                 highlights.append(f"預期直路移出{round(lane_fin, 1)}疊契合{bias_state['confidence']}跑線")
             elif bias_state["favor_inside"] and lane_fin <= 2.2:
                 adj -= w_mult * 0.8
+            elif (
+                bias_state["favor_inside"]
+                and d >= 8
+                and (mc_h["mc_top2_pct"] >= 22.0 or r["is_steamer"])
+            ):
+                adj -= 0.04
+                highlights.append("高MC/落飛外檔豁免覆盤封殺")
             if bias_state["favor_front"] and st_name in ("領放", "跟前"):
                 adj -= w_mult * 0.7
             elif bias_state["favor_closer"] and st_name in ("居中", "後追"):
@@ -1738,7 +1781,7 @@ def analyze_race_quant(
             highlights.append(f"走位順暢望空({mc_h['clean_trip_pct']:.0f}%)")
 
         adj_last400 = round(max(20.6, min(26.4, prof_stats["base_last400"] + adj)), 2)
-        t_total = round((pos_400m * 0.055) + adj_last400 + lane_tax + traffic_delay, 3)
+        t_total = round((pos_400m * 0.095) + adj_last400 + lane_tax + traffic_delay, 3)
 
         trip_sim = {
             "avg_last400": prof_stats["raw_avg_last400"],
@@ -1781,9 +1824,9 @@ def analyze_race_quant(
             "risks": risks[:3],
         })
 
-    # 第四輪：60% MC 多劇本勝率 + 40% Softmax 物理勝率，再與去水市場實力先驗平衡校準
+    # 第四輪：55% MC 多劇本勝率 + 45% Softmax 物理勝率，再與去水市場實力先驗平衡校準
     min_t = min(x["t_total"] for x in quant_runners)
-    temperature = 0.28
+    temperature = 0.34
     phys_raw = [math.exp(-(x["t_total"] - min_t) / temperature) for x in quant_runners]
     phys_sum = sum(phys_raw) or 1.0
     softmax_probs = [v / phys_sum for v in phys_raw]
@@ -1792,7 +1835,7 @@ def analyze_race_quant(
     mc_sum = sum(mc_raw) or 1.0
     mc_probs = [v / mc_sum for v in mc_raw]
 
-    phys_probs = [0.60 * mp + 0.40 * sp for mp, sp in zip(mc_probs, softmax_probs)]
+    phys_probs = [0.55 * mp + 0.45 * sp for mp, sp in zip(mc_probs, softmax_probs)]
     p_sum = sum(phys_probs) or 1.0
     phys_probs = [v / p_sum for v in phys_probs]
 
@@ -1947,7 +1990,32 @@ def analyze_race_quant(
             f"【檔位分布自檢】核心3駒檔位分布為 {'/'.join(str(x['draw']) + '檔' for x in top3)}，涵蓋不同檔區無單邊機械鎖死。"
         )
 
-    # 第六輪：彩池數學實賠檢核與預設三態分流建議（整合 MC EV 與危險大熱提示）
+    # 第五輪 B：跑法平衡與單騎領放防偷襲自檢（禁止慢步速/少前領局 3 匹全選純後追）
+    if (lone_speed_mode or pace_regime == "SLOW") and all(
+        x["style"]["style"] in ("居中", "後追") for x in top3
+    ):
+        pace_threat = next(
+            (
+                x for x in ranked_runners[3:]
+                if x["style"]["style"] in ("領放", "跟前")
+                and (x["win_odds"] or 99) <= 22.0
+            ),
+            None,
+        )
+        if pace_threat:
+            if (top3[2]["ai_win_prob"] - pace_threat["ai_win_prob"]) <= 3.0:
+                top3 = [top3[0], top3[1], pace_threat]
+                draw_check_note += (
+                    f"｜【跑法平衡自檢】防慢步速單騎領放，納入前領安全腳 "
+                    f"{pace_threat['hno']}號{pace_threat['card'].get('馬名')}({pace_threat['draw']}檔)。"
+                )
+            else:
+                draw_check_note += (
+                    f"｜【跑法平衡警示】前3皆屬居中後追，須防前領馬 "
+                    f"{pace_threat['hno']}號{pace_threat['card'].get('馬名')}({pace_threat['draw']}檔) 順放偷襲。"
+                )
+
+    # 第六輪：彩池數學實賠檢核與預設三態分流建議（整合 MC EV、危險大熱與嚴格 PASS 閘門）
     pool_eval = evaluate_pool_betting(
         top3=top3,
         ranked_runners=ranked_runners,
@@ -1956,6 +2024,7 @@ def analyze_race_quant(
         debutant_cnt=debutant_cnt,
         bias_state=bias_state,
         mc_data={**mc_data, "summary": mc_summary},
+        race_class=r_class,
     )
 
     # 預先組裝 18 欄標準 Q 與 R 字串（格式嚴格不變）
@@ -1980,6 +2049,7 @@ def analyze_race_quant(
         "geometry": geom,
         "pace_regime": pace_regime,
         "pace_tag": pace_tag,
+        "lone_speed_mode": lone_speed_mode,
         "wind_env": wind_env,
         "bias_state": bias_state,
         "debutant_cnt": debutant_cnt,
@@ -2004,6 +2074,7 @@ def evaluate_pool_betting(
     debutant_cnt: int,
     bias_state: dict,
     mc_data: dict | None = None,
+    race_class: str = "",
 ) -> dict:
     """根據用戶實戰偏好校準三態投注策略：
     - ACTION（嚴選高勝算＋值搏甜區）：喜好「值搏但較高機會命中」的 3 馬複式互串連贏 Q（共 3 注），
@@ -2146,11 +2217,49 @@ def evaluate_pool_betting(
         if notes:
             mc_insight = "｜" + " / ".join(notes)
 
+    # 嚴格 PASS 保護閘門（2026/12/23 實戰覆盤新增）
+    is_class5 = ("第五班" in str(race_class)) or ("Class 5" in str(race_class))
+    h1_boxed = (h1.get("trip_sim") or {}).get("boxed_in_pct", 0.0)
+    h1_pos = h1.get("pos_400m", 2.0)
+    h1_high_boxed = (h1_boxed >= 50.0 and h1_pos > 0.5)
+    top2_q = get_pair_odds(qin_matrix, h1["hno"], h2["hno"])
+    h3_mc_q = (h3.get("trip_sim") or {}).get("mc_top2_pct", 0.0)
+    h3_has_edge = (h3_mc_q >= 15.0) or bool(h3.get("is_steamer"))
+
+    # Gate C：核心雙熱過熱（<5.5倍）且第三選無足夠 MC 支撐或落飛，直接 PASS 拒硬拆冷腳
+    if top2_q is not None and top2_q < 5.5 and not h3_has_edge:
+        return {
+            "status": "PASS",
+            "status_label": f"🔴 核心雙熱過熱觀望(Q僅{top2_q}倍·拒硬拆冷腳)",
+            "bet_mode": "完全忍手不下注 (PASS)",
+            "bet_combo": f"PASS（雙熱 {fmt_horse(h1)}-{fmt_horse(h2)} Q僅{top2_q}倍，第三選無足夠MC/落飛支撐）",
+            "pool_math": f"Top3互串Q {q_detail_str}｜核心對過熱且冷腳MC前二僅 {h3_mc_q:.1f}%，嚴守忍手{mc_insight}",
+            "pq_switch": "關閉",
+        }
+
+    # Gate A：五班混戰無絕對優勢 → 預設 PASS
+    if is_class5 and top3_prob_sum < 46.0:
+        return {
+            "status": "PASS",
+            "status_label": f"🔴 第五班混戰觀望(Top3勝率{top3_prob_sum}%)",
+            "bet_mode": "完全忍手不下注 (PASS)",
+            "bet_combo": f"PASS（第五班混戰，觀察：{fmt_horse(h1)} 、 {fmt_horse(h2)}）",
+            "pool_math": f"第五班波動大且Top3勝率僅 {top3_prob_sum}%，未達強優勢出擊門檻{mc_insight}",
+            "pq_switch": "關閉",
+        }
+
+    allow_action = True
+    if is_class5 and not (top3_prob_sum >= 54.0 and top3_vs_4th_gap >= 3.0):
+        allow_action = False
+    if h1_high_boxed:
+        allow_action = False
+
     # 🟢 ACTION 條件：兼顧「較高命中率」與「值搏回報」
     # 1) Top3 合計勝率 >= 46% 且有 <=9.5 倍實力馬坐鎮（不買三隻大冷空氣飛）
     # 2) 3 注 Q 均價落在 11.0 ~ 65.0 倍甜區，且最低一注 >= 5.5 倍（中最低一注亦有近倍半至兩倍利潤）
     if (
-        has_solid_anchor
+        allow_action
+        and has_solid_anchor
         and not too_many_bombs
         and top3_prob_sum >= 46.0
         and top3_vs_4th_gap >= 1.5
@@ -2170,13 +2279,36 @@ def evaluate_pool_betting(
             "pq_switch": pq_txt,
         }
 
+    # Gate B：核心膽馬塞車率 >= 50%（非單騎領放）→ 若無足夠勝率＋望空配腳直接 PASS
+    if h1_high_boxed:
+        has_clean_leg = any(
+            (x.get("trip_sim") or {}).get("clean_trip_pct", 0.0) >= 65.0 for x in (h2, h3)
+        )
+        if not (top3_prob_sum >= 44.0 and has_clean_leg):
+            return {
+                "status": "PASS",
+                "status_label": f"🔴 核心高塞車風險觀望({h1['hno']}號塞車{h1_boxed:.0f}%)",
+                "bet_mode": "完全忍手不下注 (PASS)",
+                "bet_combo": f"PASS（核心 {fmt_horse(h1)} 塞車風險達 {h1_boxed:.0f}% 且缺望空配腳）",
+                "pool_math": f"核心高受困風險({h1_boxed:.0f}%)＋Top3勝率 {top3_prob_sum}%，嚴守忍手觀望{mc_insight}",
+                "pq_switch": "關閉",
+            }
+
     # 🟡 MICRO 條件：不適合 3 注互串出擊時，尋找 1~2 注高命中×高值搏的小注（Q / PQ / WIN）
     micro_legs = []
 
-    # 情境 1：有 1~2 注甜區連贏 Q（8.0 ~ 45.0 倍，且其中一駒為 Top2 主力）
+    def _leg_ok(x: dict) -> bool:
+        ts_x = x.get("trip_sim")
+        if not ts_x:
+            return True
+        return (ts_x.get("mc_top2_pct", 0.0) >= 8.0) or bool(x.get("is_steamer"))
+
+    # 情境 1：有 1~2 注甜區連贏 Q（8.0 ~ 48.0 倍，其中一駒為 Top2 主力，且兩駒均須具 MC>=8% 或落飛支撐）
     sweet_qs = [
         p for p in pairs_meta
-        if p["q"] and 8.0 <= p["q"] <= 48.0 and (p["lo"]["ai_rank"] <= 2 or p["hi"]["ai_rank"] <= 2)
+        if p["q"] and 8.0 <= p["q"] <= 48.0
+        and (p["lo"]["ai_rank"] <= 2 or p["hi"]["ai_rank"] <= 2)
+        and _leg_ok(p["lo"]) and _leg_ok(p["hi"])
     ]
     # 情境 2：首選或次選本身是 6.0 ~ 18.0 倍高期望值半冷（單 W + 穩膽 PQ 雙保險 2 注）
     value_win = next(

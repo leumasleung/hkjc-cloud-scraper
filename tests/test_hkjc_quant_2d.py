@@ -32,6 +32,7 @@ from hkjc_quant import (
     build_2d_positional_grid,
     compute_extra_distance_tax,
     compute_last400_profile,
+    evaluate_pool_betting,
     infer_tactical_overrides_from_ai_row,
     normalize_tactical_overrides,
     parse_rail_geometry,
@@ -354,6 +355,85 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertEqual(inferred["pace_override"], "FAST")
         lanes = {x["no"]: x["pref_lane"] for x in inferred["tactical_overrides"]}
         self.assertEqual(lanes, {6: 1, 9: 3})
+
+    def test_mc_calibration_and_lone_speed_bonus(self):
+        # 單騎領放局：1號領放，其餘7匹全數居中/後追
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        for idx in range(1, 8):
+            hid = r_cards[idx]["horse_id"]
+            for run in runs_by_hid[hid]:
+                run["沿途走位"] = f"{idx + 4} {idx + 4} {idx + 4} {idx + 2}"
+        # 1號固定領放
+        for run in runs_by_hid[r_cards[0]["horse_id"]]:
+            run["沿途走位"] = "1 1 1 2"
+        res_lone = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23")
+        self.assertTrue(res_lone["lone_speed_mode"])
+        leader_lone = next(x for x in res_lone["ranked_runners"] if x["hno"] == "1")
+        # 單騎領放不應被壓到 0.0%，且單匹最高勝率應受合理收斂（<= 60%）
+        self.assertGreater(leader_lone["trip_sim"]["mc_win_pct"], 0.0)
+        self.assertLessEqual(max(x["trip_sim"]["mc_win_pct"] for x in res_lone["ranked_runners"]), 60.0)
+
+        # 多前領互燒局對比：將 2,3,4 號也改為領放
+        for idx in (1, 2, 3):
+            for run in runs_by_hid[r_cards[idx]["horse_id"]]:
+                run["沿途走位"] = "1 1 1 2"
+        res_multi = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23")
+        self.assertFalse(res_multi["lone_speed_mode"])
+        leader_multi = next(x for x in res_multi["ranked_runners"] if x["hno"] == "1")
+        self.assertGreater(leader_lone["trip_sim"]["mc_win_pct"], leader_multi["trip_sim"]["mc_win_pct"])
+
+    def test_strict_pass_gates_class5_boxed_and_hot_pair(self):
+        def _fake(hno, rank, prob, odds, boxed=10.0, clean=80.0, mc_q=20.0, pos=1.0, steamer=False):
+            return {
+                "hno": str(hno),
+                "ai_rank": rank,
+                "ai_win_prob": prob,
+                "win_odds": odds,
+                "pos_400m": pos,
+                "is_steamer": steamer,
+                "highlights": [],
+                "card": {"馬名": f"馬{hno}"},
+                "trip_sim": {"boxed_in_pct": boxed, "clean_trip_pct": clean, "mc_top2_pct": mc_q},
+            }
+
+        # Gate A: 第五班混戰 Top3 勝率 < 46% → PASS
+        r_c5 = [_fake(1, 1, 15.0, 6.0), _fake(2, 2, 14.0, 7.0), _fake(3, 3, 13.0, 8.0), _fake(4, 4, 11.0, 9.0)]
+        qin_ok = {"1-2": 14.0, "1-3": 18.0, "2-3": 22.0}
+        res_c5 = evaluate_pool_betting(r_c5[:3], r_c5, qin_ok, {}, 0, {}, race_class="第五班")
+        self.assertEqual(res_c5["status"], "PASS")
+        self.assertIn("第五班", res_c5["status_label"])
+
+        # Gate B: 核心膽塞車率 >= 50% (非領放 pos>0.5) 且缺望空配腳 → PASS
+        r_box = [_fake(1, 1, 20.0, 4.0, boxed=55.0, clean=40.0, pos=1.8), _fake(2, 2, 15.0, 6.5, clean=50.0), _fake(3, 3, 13.0, 8.5, clean=55.0), _fake(4, 4, 10.0, 10.0)]
+        res_box = evaluate_pool_betting(r_box[:3], r_box, qin_ok, {}, 0, {}, race_class="第三班")
+        self.assertEqual(res_box["status"], "PASS")
+        self.assertIn("塞車", res_box["status_label"])
+
+        # Gate C: 核心雙熱 Q < 5.5 倍且第三選無 MC/落飛支撐 → PASS
+        r_hot = [_fake(1, 1, 24.0, 3.0), _fake(2, 2, 20.0, 3.6), _fake(3, 3, 11.0, 12.0, mc_q=6.0, steamer=False), _fake(4, 4, 9.0, 14.0)]
+        qin_hot = {"1-2": 4.8, "1-3": 18.0, "2-3": 22.0}
+        res_hot = evaluate_pool_betting(r_hot[:3], r_hot, qin_hot, {}, 0, {}, race_class="第三班")
+        self.assertEqual(res_hot["status"], "PASS")
+        self.assertIn("過熱", res_hot["status_label"])
+
+    def test_red_bias_cap_protects_strong_outer_runner(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        # 讓 4 號 (8檔外檔) 有最強末段＋落飛
+        for run in runs_by_hid[r_cards[3]["horse_id"]]:
+            run["末400秒數"] = "22.60"
+            run["餘勢加速差"] = "0.10"
+        odds_row["熱門變動與落飛提示"] = "🔥累積落飛:4號(開盤18.0→14.0, -22%)"
+        pm_rows = [{
+            "賽日": "2026/12/23",
+            "場次": "R1-R3",
+            "實測黃金跑線": "貼欄內檔1-2疊",
+            "實測步速傾向": "前領佔優",
+            "劇本3覆蓋": "【置信度：🔴】｜強實測覆蓋內欄",
+        }]
+        res = analyze_race_quant(4, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, pm_rows, "2026/12/23")
+        r4 = next(x for x in res["ranked_runners"] if x["hno"] == "4")
+        self.assertGreater(r4["trip_sim"]["mc_top2_pct"], 0.0)
+        self.assertTrue(any("豁免覆盤封殺" in h for h in r4["highlights"]))
 
 
 if __name__ == "__main__":
