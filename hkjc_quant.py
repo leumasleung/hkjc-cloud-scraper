@@ -317,6 +317,18 @@ def get_pair_odds(matrix: dict[str, float], h1: Any, h2: Any) -> float | None:
     return matrix.get(f"{a}-{b}")
 
 
+def _normalize_class_label(cls_raw: Any) -> str:
+    s = str(cls_raw or "").strip()
+    if not s:
+        return ""
+    num_map = {"1": "第一班", "2": "第二班", "3": "第三班", "4": "第四班", "5": "第五班"}
+    if s in num_map:
+        return num_map[s]
+    if any(g in s.upper() for g in ("一級賽", "二級賽", "三級賽", "G1", "G2", "G3")):
+        return "分級賽"
+    return s
+
+
 def compute_empirical_standards(std_rows: list[dict], all_runs: list[dict]) -> dict[tuple[str, int, str], dict]:
     """整合《跑道標準與紀錄時間》與《歷季賽績庫》好地頭馬/三甲中位數，確保標準完賽秒數與標準末400秒數絕不空白。"""
     lookup: dict[tuple[str, int, str], dict] = {}
@@ -331,7 +343,7 @@ def compute_empirical_standards(std_rows: list[dict], all_runs: list[dict]) -> d
     for row in std_rows:
         tk = track_key(row.get("馬場跑道", ""))
         dist = safe_int(row.get("途程"), 0)
-        cls = str(row.get("班次", "")).strip()
+        cls = _normalize_class_label(row.get("班次", ""))
         if not dist or not cls:
             continue
         std_sec = safe_float(row.get("標準完賽秒數"))
@@ -341,19 +353,21 @@ def compute_empirical_standards(std_rows: list[dict], all_runs: list[dict]) -> d
             "std_400": s400 if (s400 and 20.0 <= s400 <= 27.5) else None,
         }
 
-    # 由歷季好地/好至快地前3名賽績計算實戰中位數補空
+    # 由歷季好地/好至快地前3名賽績計算實戰中位數補空（相容「好」「好/快」「好地」「好至快」「正常」）
     sec_buckets: dict[tuple[str, int, str], list[float]] = {}
     l400_buckets: dict[tuple[str, int, str], list[float]] = {}
     for r in all_runs:
         plc = safe_int(re.sub(r"[^\d]", "", str(r.get("名次", ""))))
         if not plc or plc > 3:
             continue
-        going = str(r.get("掛牌", ""))
-        if going and not any(g in going for g in ("好地", "好至快", "正常")):
-            continue
+        going = str(r.get("掛牌", "")).strip()
+        if going:
+            is_good = ("好" in going or "正常" in going) and not any(w in going for w in ("黏", "軟", "爛", "濕"))
+            if not is_good:
+                continue
         tk = track_key(r.get("馬場跑道", ""))
         dist = safe_int(r.get("途程"), 0)
-        cls = str(r.get("班次", "")).strip()
+        cls = _normalize_class_label(r.get("班次", ""))
         if not dist or not cls:
             continue
         fsec = safe_float(r.get("完賽秒數"))
@@ -644,7 +658,7 @@ def compute_last400_profile(
             if is_awt_track(run.get("馬場跑道", ""))
             else ("HV_TURF" if is_hv_track(run.get("馬場跑道", "")) else "ST_TURF")
         )
-        r_cls = str(run.get("班次", r_class)).strip()
+        r_cls = _normalize_class_label(run.get("班次", r_class))
         if (
             r_dist == dist
             and r_trk_type == venue_type
@@ -684,14 +698,15 @@ def compute_last400_profile(
         else:
             last400_std = 0.36
     else:
+        # 初出馬嚴禁預設比三甲標準更快：採保守基準（再於同場按有往績馬中位數與市場先驗錨定）
         trial_bonus = (
-            -0.12
+            -0.05
             if (len(trials or []) >= 2 and card.get("騎師親試") == "是")
-            else 0.06
+            else 0.08
         )
-        imp_bonus = -0.06 if prof.get("進口類別(PP/PPG)") == "PP" else 0.04
-        raw_avg = std_400 + 0.15
-        norm_avg = std_400 + 0.12 + trial_bonus + imp_bonus
+        imp_bonus = -0.02 if prof.get("進口類別(PP/PPG)") == "PP" else 0.05
+        raw_avg = std_400 + 0.35
+        norm_avg = std_400 + 0.32 + trial_bonus + imp_bonus
         norm_best = norm_avg
         base_last400 = norm_avg
         last400_std = 0.45 if is_unraced else 0.36
@@ -1687,10 +1702,21 @@ def analyze_race_quant(
             "risks": risks,
         }
 
-    # 市場先驗收斂（Market-Anchored Prior Shrinkage）：防止純物理異常值令蒙地卡羅出現 0.0% / 66% 假極端
+    # 市場先驗收斂（Market-Anchored Prior Shrinkage）：
+    # 1) 初出馬（sample_count == 0）先錨定於「同場有往績馬中位數 + 0.15s」防虛快，並給予更高市場先驗權重（60%）
+    # 2) 有往績馬保留 78% 物理訊號 + 22% 市場先驗，防 0.0% / 66% 假極端
     if base_adj_map:
+        raced_vals = sorted(
+            v for h, v in base_adj_map.items() if profile_map[h]["sample_count"] > 0
+        )
+        if raced_vals:
+            raced_med = raced_vals[len(raced_vals) // 2]
+            for hno in list(base_adj_map.keys()):
+                if profile_map[hno]["sample_count"] == 0:
+                    base_adj_map[hno] = max(base_adj_map[hno], raced_med + 0.15)
+
         vals_sorted = sorted(base_adj_map.values())
-        med_base = vals_sorted[len(vals_sorted) // 2]
+        med_base = raced_vals[len(raced_vals) // 2] if raced_vals else vals_sorted[len(vals_sorted) // 2]
         has_market_pre = sum(1 for r in pre_runners if r["win_odds"]) >= max(3, len(pre_runners) // 2)
         if has_market_pre and pre_runners:
             mkt_raw_pre = [1.0 / max(1.20, r["win_odds"] or 45.0) for r in pre_runners]
@@ -1699,9 +1725,14 @@ def analyze_race_quant(
             avg_mp = 1.0 / len(pre_runners)
             for r, mp in zip(pre_runners, mkt_probs_pre):
                 hno = r["hno"]
-                mkt_offset = max(-0.32, min(0.38, -0.28 * math.log(max(0.01, mp / avg_mp))))
+                is_deb = profile_map[hno]["sample_count"] == 0
+                mkt_offset = max(-0.35, min(0.45, -0.30 * math.log(max(0.01, mp / avg_mp))))
                 phys_clamped = max(med_base - 0.65, min(med_base + 0.85, base_adj_map[hno]))
-                base_adj_map[hno] = round(max(20.6, min(26.4, 0.78 * phys_clamped + 0.22 * (med_base + mkt_offset))), 3)
+                w_phys = 0.40 if is_deb else 0.78
+                base_adj_map[hno] = round(
+                    max(20.6, min(26.4, w_phys * phys_clamped + (1.0 - w_phys) * (med_base + mkt_offset))),
+                    3,
+                )
         else:
             for hno in list(base_adj_map.keys()):
                 base_adj_map[hno] = round(max(med_base - 0.65, min(med_base + 0.85, base_adj_map[hno])), 3)
@@ -2114,7 +2145,12 @@ def evaluate_pool_betting(
     if fav_win is not None and fav_win <= 1.5 and fav_runner and fav_runner["ai_rank"] == 1:
         # 大熱極端壓盤 <=1.5 倍：不硬買 3 注 ACTION，改看能否找 1 注冷腳 PQ/Q 小注，否則 PASS
         cold_leg = next(
-            (x for x in ranked_runners[1:4] if (x["win_odds"] or 0) >= 8.0 and len(x["highlights"]) >= 1),
+            (
+                x for x in ranked_runners[1:4]
+                if (x["win_odds"] or 0) >= 8.0
+                and len(x["highlights"]) >= 1
+                and not ((x.get("trip_sim") or {}).get("sample_count", 1) == 0 and (x["win_odds"] or 99) > 18.0)
+            ),
             None,
         )
         if cold_leg:

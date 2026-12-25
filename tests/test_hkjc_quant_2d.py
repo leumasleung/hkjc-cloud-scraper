@@ -26,10 +26,11 @@ except ModuleNotFoundError:
     sys.modules.setdefault("requests", _req)
     from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks
 
-from cloud_ai_analyst import assemble_18col_row, extract_tactical_feedback
+from cloud_ai_analyst import assemble_18col_row, build_race_dossier_dict, extract_tactical_feedback
 from hkjc_quant import (
     analyze_race_quant,
     build_2d_positional_grid,
+    compute_empirical_standards,
     compute_extra_distance_tax,
     compute_last400_profile,
     evaluate_pool_betting,
@@ -477,6 +478,41 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertGreater(len(set(gaps)), 1, f"Margins should not be fixed equidistant 0.55L steps: {gaps}")
         for hno, q_info in pq.items():
             self.assertEqual(q_info["ai_win_rank"], pr[hno]["sim_rank"])
+
+    def test_empirical_standards_short_going_and_numeric_class(self):
+        all_runs = [
+            {"名次": "01", "掛牌": "好", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "3", "完賽秒數": "82.10", "末400秒數": "22.80"},
+            {"名次": "02", "掛牌": "好/快", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "3", "完賽秒數": "81.90", "末400秒數": "22.70"},
+            {"名次": "03", "掛牌": "好", "馬場跑道": '沙田草地"B"', "途程": "1400", "班次": "第三班", "完賽秒數": "82.30", "末400秒數": "22.90"},
+            # 濕黏地必須排除
+            {"名次": "01", "掛牌": "好/黏", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "3", "完賽秒數": "85.50", "末400秒數": "25.00"},
+        ]
+        lookup = compute_empirical_standards([], all_runs)
+        key = ("ST_TURF", 1400, "第三班")
+        self.assertIn(key, lookup)
+        self.assertAlmostEqual(lookup[key]["std_sec"], 82.10, places=2)
+        self.assertAlmostEqual(lookup[key]["std_400"], 22.80, places=2)
+
+    def test_unraced_longshot_cannot_override_raced_favorite(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        # 設 1 號為 1.4 倍實戰大熱，設 8 號為 35 倍初出零往績馬（有2課試閘+親試）
+        runs_by_hid[r_cards[7]["horse_id"]] = []
+        r_cards[7]["騎師親試"] = "是"
+        trials_by_hid[r_cards[7]["horse_id"]] = [{"場地與跑道": "沙田草地"}, {"場地與跑道": "沙田草地"}]
+        odds_row["獨贏賠率(WIN)"] = "1:1.4 | 2:8.0 | 3:9.0 | 4:14.0 | 5:12.0 | 6:15.0 | 7:10.0 | 8:35.0"
+        res = analyze_race_quant(11, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        fav = next(x for x in res["ranked_runners"] if x["hno"] == "1")
+        deb = next(x for x in res["ranked_runners"] if x["hno"] == "8")
+        self.assertGreater(fav["trip_sim"]["mc_win_pct"], deb["trip_sim"]["mc_win_pct"])
+        self.assertLess(deb["trip_sim"]["mc_win_pct"], 15.0)
+        self.assertNotIn("8號", res["pool_eval"]["bet_combo"])
+
+    def test_dossier_reads_odds_capture_time(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        odds_row["擷取時間(HKT)"] = "2026-12-26 12:30"
+        q_res = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        dossier = build_race_dossier_dict(q_res, weather_row, odds_row)
+        self.assertEqual(dossier["賠率更新時間"], "2026-12-26 12:30")
 
 
 if __name__ == "__main__":

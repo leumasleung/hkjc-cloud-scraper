@@ -531,7 +531,7 @@ def build_race_dossier_dict(q_res: dict, weather_row: dict, odds_row: dict) -> d
         "風勢": q_res["wind_env"]["wind_str"],
         "標準秒數(完賽/末400)": f"{q_res['std_sec']}s / {q_res['std_400']}s",
         "初出馬數": q_res["debutant_cnt"],
-        "賠率更新時間": (odds_row or {}).get("更新時間", "未標註"),
+        "賠率更新時間": (odds_row or {}).get("擷取時間(HKT)") or (odds_row or {}).get("更新時間") or "未標註",
         "單騎放頭警訊": (
             "是（全場領放<=1匹且跟前<=2匹，嚴防前領偷襲）"
             if q_res.get("lone_speed_mode")

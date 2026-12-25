@@ -2159,7 +2159,11 @@
           ...(r.trip_physics || gb.trip_physics ? {
             '2D走位與蒙地卡羅': (() => {
               const tp = r.trip_physics || gb.trip_physics;
-              return `均末${tp.avg_last400}s(${tp.avg_speed_kmh}km/h)｜走多路+${tp.extra_dist_m}m(${tp.extra_dist_sec}s)/塞車+${tp.traffic_delay_sec}s｜塞車${tp.boxed_in_pct}%/外疊${tp.wide_trip_pct}%/望空${tp.clean_trip_pct}%｜MC勝${tp.mc_win_pct}%/前二${tp.mc_top2_pct}%/前三${tp.mc_top3_pct}%`;
+              const bestTxt = tp.raw_best_last400 != null ? `/快${tp.raw_best_last400}s` : '';
+              const paceAdj = Number(tp.pace_adj_sec || 0);
+              const paceTxt = `｜步速${paceAdj > 0 ? '+' : ''}${paceAdj.toFixed(2)}s`;
+              const styleTxt = tp.style ? `[${tp.style}]` : '';
+              return `${styleTxt}均末${tp.avg_last400}s${bestTxt}(${tp.avg_speed_kmh}km/h)${paceTxt}｜走多路+${tp.extra_dist_m}m(${tp.extra_dist_sec}s)/塞車+${tp.traffic_delay_sec}s｜塞車${tp.boxed_in_pct}%/外疊${tp.wide_trip_pct}%/望空${tp.clean_trip_pct}%｜MC勝${tp.mc_win_pct}%/前二${tp.mc_top2_pct}%/前三${tp.mc_top3_pct}%`;
             })()
           } : {}),
           獸醫與特別因素: `${gb.special_factors || ''} ${r.vet_note || ''}`.trim() || '-',
@@ -2185,10 +2189,18 @@
         }
       }
 
+      const ps = race.physics_summary || null;
+      const geom = (ps && ps.geometry) || null;
+      const geomPaceTxt = ps
+        ? `${geom ? `${geom.geometry_tag || race.course}·闊${geom.width_m || '-'}m·直路${geom.straight_m || '-'}m` : race.course}｜步速:${ps.pace_mix || ps.pace_regime || '-'}${ps.lone_speed_mode ? '｜👑單騎放頭警訊' : ''}`
+        : `${race.course} ${race.distance}m`;
+
       return {
         賽日: m.race_date,
         場次: race.race_no,
         條件: `${race.course} ${race.distance}m ${race.race_class}`,
+        賠率更新時間: m.odds_updated_at || '-',
+        跑道幾何與步速: geomPaceTxt,
         掛牌與風向: `掛牌:${m.going}｜風勢:${m.wind}｜天氣:${m.weather_summary}`,
         場中滾動覆盤狀態: m.track_bias || '尚無顯著偏移(⚪)',
         標準末400秒: race.std_final_400,
