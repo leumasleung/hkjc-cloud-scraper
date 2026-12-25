@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timedelta, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -844,9 +845,19 @@ def assemble_18col_row(
 
         q_parts = []
         r_parts = []
+        top_pct = max(1.0, norm_pcts[0])
+        top_t = runner_by_hno[full_hnos[0]]["t_total"]
+        prev_margin = 0.0
         for rk_idx, (h_n, pct) in enumerate(zip(full_hnos, norm_pcts), start=1):
             xr = runner_by_hno[h_n]
-            margin = 0.0 if rk_idx == 1 else round((rk_idx - 1) * 0.55, 1)
+            if rk_idx == 1:
+                margin = 0.0
+            else:
+                prob_gap_s = max(0.02, 0.24 * math.log(max(1.0, top_pct / max(0.5, pct))))
+                phys_gap_s = max(0.0, min(1.2, xr["t_total"] - top_t))
+                blended_l = round((0.55 * prob_gap_s + 0.45 * phys_gap_s) / 0.16, 1)
+                margin = round(max(prev_margin + 0.1, min(prev_margin + 1.8, blended_l)), 1)
+            prev_margin = margin
             q_parts.append(f"{h_n}:{rk_idx}:{pct:.1f}%")
             r_parts.append(
                 f"{h_n}:{xr['pos_400m']}:{xr['lane_400']}:{xr['lane_fin']}:{xr['adj_last400']}:"

@@ -435,6 +435,49 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertGreater(r4["trip_sim"]["mc_top2_pct"], 0.0)
         self.assertTrue(any("豁免覆盤封殺" in h for h in r4["highlights"]))
 
+    def test_sim_physics_breakdown_and_realistic_margins(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        q_res = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/23")
+        for x in q_res["ranked_runners"]:
+            ts = x["trip_sim"]
+            for k in (
+                "raw_best_last400",
+                "pace_adj_sec",
+                "nominal_extra_dist_sec",
+                "nominal_traffic_delay",
+                "adj_last400",
+                "style",
+            ):
+                self.assertIn(k, ts, f"trip_sim missing {k}")
+            self.assertLessEqual(ts["raw_best_last400"], ts["avg_last400"])
+
+        ai_json = {
+            "status": "ACTION",
+            "status_label": "建議出擊",
+            "core_horse_numbers": [3, 5, 7],
+            "win_ranking": [
+                {"no": 3, "prob": 30.0},
+                {"no": 5, "prob": 22.0},
+                {"no": 7, "prob": 15.0},
+                {"no": 1, "prob": 10.0},
+                {"no": 2, "prob": 8.0},
+                {"no": 6, "prob": 6.0},
+                {"no": 4, "prob": 5.0},
+                {"no": 8, "prob": 4.0},
+            ],
+            "core_reasons": ["① 測試", "【單邊檔位自檢】ok"],
+        }
+        row_18 = assemble_18col_row(q_res, ai_json, odds_row, "2026-12-25 11:00", is_flagship_gemini=True)
+        pq = parse_win_prob_ranks(row_18[16])
+        pr = parse_gemini_sim_400m(row_18[17])
+        ordered = sorted(pr.values(), key=lambda s: s["sim_rank"])
+        self.assertEqual(ordered[0]["margin_lengths"], 0.0)
+        gaps = [round(ordered[i]["margin_lengths"] - ordered[i - 1]["margin_lengths"], 2) for i in range(1, len(ordered))]
+        self.assertTrue(all(g > 0 for g in gaps), f"Margins must strictly increase: {gaps}")
+        self.assertGreater(len(set(gaps)), 1, f"Margins should not be fixed equidistant 0.55L steps: {gaps}")
+        for hno, q_info in pq.items():
+            self.assertEqual(q_info["ai_win_rank"], pr[hno]["sim_rank"])
+
 
 if __name__ == "__main__":
     unittest.main()

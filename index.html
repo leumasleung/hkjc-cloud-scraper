@@ -471,6 +471,53 @@
       margin-bottom: 2px;
     }
     .podium-sub { font-size: 0.75rem; color: var(--text-muted); }
+    .sim-detail-card {
+      margin-top: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+    .sim-detail-card.is-empty {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      padding: 8px 12px;
+    }
+    .sim-detail-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-weight: 800;
+    }
+    .sim-detail-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 900px) { .sim-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { .sim-detail-grid { grid-template-columns: 1fr; } }
+    .sim-detail-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      line-height: 1.45;
+    }
+    .sim-detail-label { font-size: 0.71rem; font-weight: 700; color: var(--text-subtle); margin-bottom: 2px; }
+    .sim-detail-val { font-size: 0.8rem; font-weight: 700; color: var(--text); }
+    .sim-detail-sub { font-size: 0.72rem; color: var(--text-muted); }
+    .sim-badge-warn { color: #be123c; font-weight: 700; }
+    .sim-badge-good { color: #047857; font-weight: 700; }
+    .sim-badge-pace { color: var(--accent); font-weight: 700; }
 
     .analysis-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-bottom: 16px; }
     @media (max-width: 900px) { .analysis-grid { grid-template-columns: 1fr; } }
@@ -1023,26 +1070,71 @@
       });
     }
 
-    function getRunnerKinematicAt(sim, t) {
+    function getRunnerTripPhysics(runner) {
+      return (runner && (runner.trip_physics || (runner.gemini_brief && runner.gemini_brief.trip_physics))) || null;
+    }
+
+    function getRunnerKinematicAt(sim, t, tp = null) {
       const t200 = Math.max(0.1, sim.t_200m);
       const tFin = Math.max(t200 + 0.1, sim.t_finish);
-      if (t <= t200) {
-        const p = Math.max(0, t / t200);
-        const ease = p * p * (3 - 2 * p);
-        const x = sim.x0 - (sim.x0 - 200) * p;
-        const lane = sim.lane_400 + (sim.lane_200 - sim.lane_400) * ease;
-        const kmh = p > 0.8 ? sim.v1_kmh + (sim.v2_kmh - sim.v1_kmh) * ((p - 0.8) / 0.2) : sim.v1_kmh;
-        return { x, lane, kmh, finished: false };
-      } else if (t <= tFin) {
-        const p = (t - t200) / (tFin - t200);
-        const ease = p * p * (3 - 2 * p);
-        const x = 200 - 200 * p;
-        const lane = sim.lane_200 + (sim.lane_finish - sim.lane_200) * ease;
-        return { x, lane, kmh: sim.v2_kmh, finished: false };
+      const trafSec = Number((tp && (tp.traffic_delay_sec || tp.nominal_traffic_delay)) || 0);
+      const hasTrafficEvent = Boolean(tp && (tp.is_boxed_nominal || Number(tp.boxed_in_pct || 0) >= 32 || trafSec >= 0.12));
+      const wideExtra = Number((tp && tp.extra_dist_m) || 0);
+
+      if (t <= tFin) {
+        const u = Math.max(0, Math.min(1, t / tFin));
+        let x, lane, kmh, inTraffic = false;
+
+        if (hasTrafficEvent) {
+          // 單調分段函數：於 u∈[0.22, 0.56] 演出撞上前車受困收慢，再於 [0.56, 1.0] 移出望空加速追趕，終點嚴格抵達 x=0
+          let pAdv;
+          let speedScale;
+          if (u < 0.22) {
+            pAdv = u * 1.08;
+            speedScale = 1.08;
+          } else if (u < 0.56) {
+            pAdv = 0.22 * 1.08 + (u - 0.22) * 0.62;
+            speedScale = 0.62;
+            inTraffic = u >= 0.24;
+          } else {
+            const p0 = 0.22 * 1.08 + 0.34 * 0.62;
+            const rem = (u - 0.56) / 0.44;
+            const easeR = 0.85 * rem + 0.15 * rem * rem;
+            pAdv = p0 + (1.0 - p0) * easeR;
+            speedScale = ((1.0 - p0) / 0.44) * (0.85 + 0.30 * rem);
+          }
+          x = sim.x0 * (1 - pAdv);
+          // 塞車期間滯留內欄，過 u>=0.50 才橫移至終點疊數
+          if (u < 0.50) {
+            lane = sim.lane_400 + (sim.lane_200 - sim.lane_400) * Math.min(0.28, (u / 0.50) * 0.28);
+          } else {
+            const lp = (u - 0.50) / 0.50;
+            const easeL = lp * lp * (3 - 2 * lp);
+            const startL = sim.lane_400 + (sim.lane_200 - sim.lane_400) * 0.28;
+            lane = startL + (sim.lane_finish - startL) * easeL;
+          }
+          const avgKmh = (sim.x0 / Math.max(1, tFin)) * 3.6;
+          kmh = Math.max(46, Math.min(72, avgKmh * speedScale));
+        } else if (t <= t200) {
+          const p = Math.max(0, t / t200);
+          const ease = p * p * (3 - 2 * p);
+          x = sim.x0 - (sim.x0 - 200) * p;
+          lane = sim.lane_400 + (sim.lane_200 - sim.lane_400) * ease;
+          kmh = p > 0.8 ? sim.v1_kmh + (sim.v2_kmh - sim.v1_kmh) * ((p - 0.8) / 0.2) : sim.v1_kmh;
+        } else {
+          const p = (t - t200) / (tFin - t200);
+          const ease = p * p * (3 - 2 * p);
+          x = 200 - 200 * p;
+          lane = sim.lane_200 + (sim.lane_finish - sim.lane_200) * ease;
+          kmh = sim.v2_kmh;
+        }
+
+        const inWideTax = Boolean(wideExtra >= 2.2 && x > 210 && lane >= 2.6);
+        return { x, lane, kmh, finished: false, inTraffic, trafSec, inWideTax, wideExtra };
       } else {
         const v2mps = sim.v2_kmh / 3.6;
         const x = -v2mps * (t - tFin);
-        return { x, lane: sim.lane_finish, kmh: sim.v2_kmh, finished: true };
+        return { x, lane: sim.lane_finish, kmh: sim.v2_kmh, finished: true, inTraffic: false, trafSec, inWideTax: false, wideExtra };
       }
     }
 
@@ -1084,10 +1176,13 @@
           });
           selectedHorseNo = (selectedHorseNo === closest) ? null : closest;
           syncRosterChipHighlight();
+          const curRace = RACE_DATA.races.find(r => r.race_no === currentRaceNo);
+          if (curRace) renderSimDetailCard(curRace);
           drawSimFrame();
         });
       }
 
+      renderSimDetailCard(race);
       updateSimPlayBtn();
       simLoop(performance.now());
     }
@@ -1095,6 +1190,8 @@
     function selectSimHorse(no) {
       selectedHorseNo = (selectedHorseNo === no) ? null : no;
       syncRosterChipHighlight();
+      const curRace = RACE_DATA && RACE_DATA.races.find(r => r.race_no === currentRaceNo);
+      if (curRace) renderSimDetailCard(curRace);
       drawSimFrame();
     }
 
@@ -1255,11 +1352,14 @@
         ctx.beginPath(); ctx.moveTo(0, trackTop); ctx.lineTo(W, trackTop); ctx.stroke();
         ctx.fillStyle = '#fde68a';
         ctx.font = '700 11px sans-serif';
+        const geomMeta = (race.physics_summary && race.physics_summary.geometry) || null;
+        const widthNote = geomMeta && geomMeta.width_m ? `·闊${geomMeta.width_m}m` : '';
+        const wbNote = geomMeta && geomMeta.worked_back ? '·向後移欄' : '';
         const topRailLabel = isAwt
-          ? '⬆️ 泥地內欄（1疊易受前駒踢起泥頭 · 外疊望空免食泥）'
+          ? `⬆️ 泥地內欄${widthNote}（1疊易食泥頭 · 外疊望空免食泥）`
           : ((RACE_DATA.meta.track_bias && RACE_DATA.meta.track_bias.favor_outer)
-              ? `⬆️ 內欄（${race.course}｜${RACE_DATA.meta.track_bias.confidence} 實測黃金跑線外移至中外疊）`
-              : `⬆️ 內欄（${race.course} · 1–2疊省位參考帶）`);
+              ? `⬆️ 內欄（${race.course}${widthNote}${wbNote}｜${RACE_DATA.meta.track_bias.confidence} 黃金跑線外移）`
+              : `⬆️ 內欄（${race.course}${widthNote}${wbNote} · 1–2疊省位帶）`);
         ctx.fillText(topRailLabel, 14, headerH + 17);
       }
 
@@ -1294,6 +1394,23 @@
         ctx.fillText(`${ln}疊`, W - 30, y - 3);
       }
       ctx.setLineDash([]);
+
+      const geomObj = (race.physics_summary && race.physics_summary.geometry) || null;
+      const straightM = geomObj && geomObj.straight_m ? Number(geomObj.straight_m) : null;
+      if (straightM && straightM < 395 && !isST1000) {
+        const sx = mapX(straightM);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(sx, trackTop); ctx.lineTo(sx, trackBottom); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '700 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`↩ ${straightM}m 出彎入直路`, sx, trackBottom - 6);
+        ctx.restore();
+      }
 
       const poles = [
         { m: 400, label: '◀ 400m 入直路', color: 'rgba(255,255,255,0.48)', dash: [3, 3], align: 'right' },
@@ -1339,12 +1456,35 @@
       ctx.fillStyle = '#fcd34d';
       ctx.fillText(windTxt, W - boxW - 2, trackTop + 23);
 
+      const psHud = race.physics_summary || null;
+      if (psHud) {
+        const paceTxt = psHud.lone_speed_mode
+          ? '👑 單騎領放局'
+          : (psHud.pace_regime === 'FAST'
+              ? '⚡ 偏快步速'
+              : (psHud.pace_regime === 'SLOW' ? '🐢 偏慢步速' : '⚖️ 正常步速'));
+        const pw = ctx.measureText(paceTxt).width + 16;
+        const px = W - boxW - 10 - pw - 8;
+        if (px > finX + 40) {
+          ctx.fillStyle = psHud.lone_speed_mode ? 'rgba(180, 83, 9, 0.88)' : 'rgba(15, 23, 42, 0.80)';
+          ctx.beginPath();
+          ctx.roundRect(px, trackTop + 8, pw, 22, 6);
+          ctx.fill();
+          ctx.fillStyle = psHud.lone_speed_mode ? '#fef3c7' : '#7dd3fc';
+          ctx.fillText(paceTxt, px + 8, trackTop + 23);
+        }
+      }
+
       const pairs = ensureRaceSimData(race);
-      const rawStates = pairs.map(({ runner, sim }) => ({
-        runner,
-        sim,
-        st: getRunnerKinematicAt(sim, simTime)
-      }));
+      const rawStates = pairs.map(({ runner, sim }) => {
+        const tp = getRunnerTripPhysics(runner);
+        return {
+          runner,
+          sim,
+          tp,
+          st: getRunnerKinematicAt(sim, simTime, tp)
+        };
+      });
 
       const leaderX = Math.min(...rawStates.map(s => s.st.x));
       const VISUAL_SPREAD_X = 2.25;
@@ -1354,7 +1494,7 @@
         readoutEl.textContent = `⏱️ ${simTime.toFixed(1)}s ｜ 領放馬距終點：${Math.max(0, leaderX).toFixed(0)}m`;
       }
 
-      const states = rawStates.map(({ runner, sim, st }) => {
+      const states = rawStates.map(({ runner, sim, tp, st }) => {
         const displayX = leaderX + (st.x - leaderX) * VISUAL_SPREAD_X;
         const isTarget = isBetTargetHorse(race, runner.no);
         const isTrap = /硬傷|警示|重創/.test(runner.role_tag || '');
@@ -1363,6 +1503,7 @@
         return {
           runner,
           sim,
+          tp,
           st,
           cx: mapX(displayX),
           cy: mapY(st.lane),
@@ -1406,7 +1547,7 @@
       renderedHitboxes = [];
       const placedLabelBoxes = [];
 
-      visibleStates.forEach(({ runner, sim, st, cx, cy, isTarget, isTrap, isFocus, isSelected }) => {
+      visibleStates.forEach(({ runner, sim, tp, st, cx, cy, isTarget, isTrap, isFocus, isSelected }) => {
         const hCol = getHorseColor(runner.no);
         const alpha = (selectedHorseNo !== null && !isSelected && !isTarget)
           ? 0.42
@@ -1423,8 +1564,8 @@
           const steps = 14;
           for (let i = 0; i <= steps; i++) {
             const tau = tStart + ((simTime - tStart) * i) / steps;
-            const pSt = getRunnerKinematicAt(sim, tau);
-            const pLeaderX = Math.min(...rawStates.map(s => getRunnerKinematicAt(s.sim, tau).x));
+            const pSt = getRunnerKinematicAt(sim, tau, tp);
+            const pLeaderX = Math.min(...rawStates.map(s => getRunnerKinematicAt(s.sim, tau, s.tp).x));
             const pDisplayX = pLeaderX + (pSt.x - pLeaderX) * VISUAL_SPREAD_X;
             const px = mapX(pDisplayX);
             const py = mapY(pSt.lane);
@@ -1476,6 +1617,37 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(numStr, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+
+        // 動態塞車／走多路即時事件標籤
+        if (st.inTraffic && (isFocus || isSelected || simTime > 1.8)) {
+          const evTxt = `🚧受困+${(st.trafSec || 0).toFixed(2)}s`;
+          ctx.font = '700 9.5px sans-serif';
+          const ew = ctx.measureText(evTxt).width + 8;
+          const ex = Math.max(6, Math.min(W - ew - 6, cx - ew / 2));
+          const ey = Math.max(trackTop + 13, cy - 22);
+          ctx.fillStyle = 'rgba(190, 18, 60, 0.92)';
+          ctx.beginPath();
+          ctx.roundRect(ex, ey - 10, ew, 14, 4);
+          ctx.fill();
+          ctx.fillStyle = '#fff1f2';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText(evTxt, ex + 4, ey);
+        } else if (st.inWideTax && (isFocus || isSelected)) {
+          const evTxt = `↗多走+${(st.wideExtra || 0).toFixed(1)}m`;
+          ctx.font = '700 9.5px sans-serif';
+          const ew = ctx.measureText(evTxt).width + 8;
+          const ex = Math.max(6, Math.min(W - ew - 6, cx - ew / 2));
+          const ey = Math.max(trackTop + 13, cy - 22);
+          ctx.fillStyle = 'rgba(180, 83, 9, 0.90)';
+          ctx.beginPath();
+          ctx.roundRect(ex, ey - 10, ew, 14, 4);
+          ctx.fill();
+          ctx.fillStyle = '#fef3c7';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText(evTxt, ex + 4, ey);
+        }
 
         const showFloatTag = isSelected || isFocus || (st.finished && sim.sim_rank <= 3);
         if (showFloatTag) {
@@ -1597,7 +1769,12 @@
                 ? `<span style="color:#059669;font-weight:600;">望空${Math.round(cleanPct)}%</span>`
                 : `<span>外疊${Math.round(Number(tp.wide_trip_pct || 0))}%</span>`);
           const lossTxt = lossSec >= 0.12 ? ` · 蝕${lossSec.toFixed(2)}s` : '';
-          tpHtml = `<div style="font-size:0.72rem;color:var(--text-subtle);margin-top:2px;">均末${Number(tp.avg_last400 || 0).toFixed(2)}s · ${badge}${lossTxt}</div>`;
+          const bestTxt = tp.raw_best_last400 ? `(快${Number(tp.raw_best_last400).toFixed(2)}s)` : '';
+          const paceAdj = Number(tp.pace_adj_sec || 0);
+          const paceTxt = Math.abs(paceAdj) >= 0.04
+            ? ` · <span style="color:${paceAdj < 0 ? '#059669' : '#be123c'};">步速${paceAdj > 0 ? '+' : ''}${paceAdj.toFixed(2)}s</span>`
+            : '';
+          tpHtml = `<div style="font-size:0.72rem;color:var(--text-subtle);margin-top:2px;">均末${Number(tp.avg_last400 || 0).toFixed(2)}s${bestTxt}${paceTxt} · ${badge}${lossTxt}</div>`;
         }
         const simHtml = sim
           ? `<div style="font-weight:700;color:var(--accent);font-size:0.8rem;">模擬第 ${sim.sim_rank} (${sim.margin_lengths === 0 ? '勝出' : '+' + sim.margin_lengths + 'L'})</div>
@@ -1651,6 +1828,90 @@
       const race = RACE_DATA.races.find(r => r.race_no === currentRaceNo);
       const tbody = document.getElementById('runnerTbody');
       if (tbody && race) tbody.innerHTML = renderRunnerRowsHtml(race);
+    }
+
+    function renderSimDetailCard(race) {
+      const box = document.getElementById('simDetailCard');
+      if (!box || !race) return;
+      const ps = race.physics_summary || null;
+      const geom = (ps && ps.geometry) || null;
+
+      if (selectedHorseNo === null) {
+        const gTxt = geom
+          ? `🏟️ ${geom.geometry_tag || race.course}${geom.width_m ? ` · 闊${geom.width_m}m` : ''}${geom.straight_m ? ` · 直路${geom.straight_m}m` : ''}`
+          : `🏟️ ${race.course} ${race.distance}m`;
+        const pTxt = ps
+          ? `⏱️ 步速：${ps.pace_mix || ps.pace_tag || ps.pace_regime || '-'}${ps.lone_speed_mode ? '（👑單騎領放警訊）' : ''}`
+          : '';
+        box.className = 'sim-detail-card is-empty';
+        box.innerHTML = `<span>${gTxt}</span>${pTxt ? `<span>｜${pTxt}</span>` : ''}<span>｜💡 點擊上方馬名膠囊或畫布馬匹，檢視尾400m最快/平均、步速加減秒、塞車與走多路完整物理帳單</span>`;
+        return;
+      }
+
+      const runner = (race.runners || []).find(r => r.no === selectedHorseNo);
+      if (!runner) {
+        box.className = 'sim-detail-card is-empty';
+        box.innerHTML = '';
+        return;
+      }
+      const pairs = ensureRaceSimData(race);
+      const hitPair = pairs.find(p => p.runner.no === runner.no);
+      const sim = hitPair ? hitPair.sim : runner.sim_400m;
+      const tp = getRunnerTripPhysics(runner);
+      const hCol = getHorseColor(runner.no);
+
+      const paceAdj = Number((tp && tp.pace_adj_sec) || 0);
+      const paceCls = paceAdj < 0 ? 'sim-badge-good' : (paceAdj > 0 ? 'sim-badge-warn' : 'sim-badge-pace');
+      const paceVal = `${paceAdj > 0 ? '+' : ''}${paceAdj.toFixed(2)}s`;
+      const extraM = Number((tp && tp.extra_dist_m) || 0);
+      const extraS = Number((tp && tp.extra_dist_sec) || 0);
+      const trafS = Number((tp && tp.traffic_delay_sec) || 0);
+      const boxPct = Number((tp && tp.boxed_in_pct) || 0);
+      const widePct = Number((tp && tp.wide_trip_pct) || 0);
+      const cleanPct = Number((tp && tp.clean_trip_pct) || 0);
+      const blkInfo = [];
+      if (tp && tp.horse_ahead) blkInfo.push(`前車#${tp.horse_ahead}`);
+      if (tp && tp.outer_blocker) blkInfo.push(`外封#${tp.outer_blocker}`);
+      const blkTxt = blkInfo.length ? `（${blkInfo.join(' · ')}）` : '';
+
+      const avgL = tp && tp.avg_last400 != null ? `${Number(tp.avg_last400).toFixed(2)}s` : '-';
+      const bestL = tp && tp.raw_best_last400 != null ? `${Number(tp.raw_best_last400).toFixed(2)}s` : '-';
+      const spd = tp && tp.avg_speed_kmh != null ? `${Number(tp.avg_speed_kmh).toFixed(1)} km/h` : '-';
+      const adjL = tp && tp.adj_last400 != null ? `${Number(tp.adj_last400).toFixed(2)}s` : (sim ? `${sim.t_finish.toFixed(2)}s` : '-');
+
+      box.className = 'sim-detail-card';
+      box.innerHTML = `
+        <div class="sim-detail-head">
+          <span style="display:flex;align-items:center;gap:6px;">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:5px;background:${hCol.bg};color:${hCol.fg};font-size:0.78rem;font-weight:900;">${runner.no}</span>
+            <span>${runner.name}</span>
+            <span style="font-weight:600;color:var(--text-muted);font-size:0.76rem;">(${runner.draw}檔 · ${(tp && tp.style) || '未標註'} · ${runner.weight_label || (runner.weight + '磅')})</span>
+          </span>
+          <button class="btn-ghost" style="padding:2px 8px;font-size:0.72rem;" onclick="selectSimHorse(${runner.no})">✕ 取消鎖定</button>
+        </div>
+        <div class="sim-detail-grid">
+          <div class="sim-detail-chip">
+            <div class="sim-detail-label">1. 400m 位置與疊數</div>
+            <div class="sim-detail-val">${sim ? `400m後 ${sim.pos_400m_lengths}L · ${sim.lane_400}疊 → ${sim.lane_finish}疊` : '-'}</div>
+            <div class="sim-detail-sub">${sim ? `模擬第 ${sim.sim_rank}（${sim.margin_lengths === 0 ? '勝出' : '+' + sim.margin_lengths + 'L'}）· ${sim.v1_kmh}→${sim.v2_kmh}km/h` : '-'}</div>
+          </div>
+          <div class="sim-detail-chip">
+            <div class="sim-detail-label">2. 尾 400m 往績（最快／平均）</div>
+            <div class="sim-detail-val">均 ${avgL} ｜ 快 ${bestL}</div>
+            <div class="sim-detail-sub">均速 ${spd} · 推演修正 ${adjL}</div>
+          </div>
+          <div class="sim-detail-chip">
+            <div class="sim-detail-label">3. 步速 / 走多路 / 塞車耗時</div>
+            <div class="sim-detail-val"><span class="${paceCls}">步速 ${paceVal}</span> ｜ 塞車 <span class="${boxPct >= 28 ? 'sim-badge-warn' : ''}">+${trafS.toFixed(2)}s</span></div>
+            <div class="sim-detail-sub">多走 +${extraM.toFixed(1)}m(+${extraS.toFixed(2)}s/外疊${widePct.toFixed(0)}%) · 塞風險${boxPct.toFixed(0)}%${blkTxt}</div>
+          </div>
+          <div class="sim-detail-chip">
+            <div class="sim-detail-label">4. 300 次蒙地卡羅 & 簡評</div>
+            <div class="sim-detail-val">${tp ? `勝 ${tp.mc_win_pct}% / 前二 ${tp.mc_top2_pct}% / 前三 ${tp.mc_top3_pct}%` : '-'}</div>
+            <div class="sim-detail-sub">望空 ${cleanPct.toFixed(0)}% · ${(tp && tp.tactic) || (sim && sim.tactic_note) || '-'}</div>
+          </div>
+        </div>
+      `;
     }
 
     function renderMainRace() {
@@ -1767,9 +2028,10 @@
           </div>
 
           <div class="sim-roster">${rosterHtml}</div>
+          <div id="simDetailCard"></div>
 
           <div class="sim-legend">
-            <span>🐎 原色馬匹圖示＋專屬彩色馬號（前後間距已視覺放大 2.25x 便於分辨；點擊馬名膠囊或畫布馬匹可單獨高亮軌跡）</span>
+            <span>🐎 原色馬匹圖示＋專屬彩色馬號（前後間距已視覺放大 2.25x；塞車受困馬於 310–200m 演出收慢移出；點擊馬名膠囊或畫布馬匹展開 4 欄物理拆解）</span>
           </div>
 
           <div class="sim-podium">${podiumHtml}</div>

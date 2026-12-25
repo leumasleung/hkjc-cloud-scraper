@@ -603,18 +603,28 @@ def main():
                 ts = q_item["trip_sim"]
                 trip_physics = {
                     "avg_last400": ts["avg_last400"],
+                    "raw_best_last400": ts.get("raw_best_last400"),
                     "avg_speed_kmh": ts["avg_speed_kmh"],
                     "norm_avg_last400": ts["norm_avg_last400"],
+                    "norm_best_last400": ts.get("norm_best_last400"),
+                    "adj_last400": ts.get("adj_last400"),
+                    "pace_adj_sec": ts.get("pace_adj_sec", 0.0),
                     "boxed_in_pct": ts["boxed_in_pct"],
                     "wide_trip_pct": ts["wide_trip_pct"],
                     "clean_trip_pct": ts["clean_trip_pct"],
                     "extra_dist_m": ts["extra_dist_m"],
                     "extra_dist_sec": ts["extra_dist_sec"],
                     "traffic_delay_sec": ts["traffic_delay_sec"],
+                    "nominal_extra_dist_sec": ts.get("nominal_extra_dist_sec", 0.0),
+                    "nominal_traffic_delay": ts.get("nominal_traffic_delay", 0.0),
                     "trip_loss_sec": ts["trip_loss_sec"],
                     "mc_win_pct": ts["mc_win_pct"],
                     "mc_top2_pct": ts["mc_top2_pct"],
                     "mc_top3_pct": ts["mc_top3_pct"],
+                    "style": ts.get("style", ""),
+                    "is_boxed_nominal": bool(ts.get("is_boxed_nominal", False)),
+                    "horse_ahead": ts.get("horse_ahead"),
+                    "outer_blocker": ts.get("outer_blocker"),
                     "tactic": ts["tactic"],
                 }
 
@@ -693,9 +703,20 @@ def main():
 
         physics_summary = None
         if q_res and q_res.get("mc_summary"):
+            geom = q_res.get("geometry") or {}
             physics_summary = {
                 **q_res["mc_summary"],
                 "pace_regime": q_res["pace_regime"],
+                "pace_tag": q_res.get("pace_tag", ""),
+                "lone_speed_mode": bool(q_res.get("lone_speed_mode", False)),
+                "geometry": {
+                    "venue_type": geom.get("venue_type", ""),
+                    "rail_code": geom.get("rail_code", ""),
+                    "worked_back": bool(geom.get("worked_back", False)),
+                    "width_m": geom.get("width_m"),
+                    "straight_m": geom.get("straight_m"),
+                    "geometry_tag": geom.get("geometry_tag", ""),
+                } if geom else None,
             }
 
         races_output.append({

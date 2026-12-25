@@ -697,11 +697,13 @@ def compute_last400_profile(
         last400_std = 0.45 if is_unraced else 0.36
 
     raw_avg_round = round(raw_avg, 2)
+    raw_best_round = round(min(raw_samples), 2) if raw_samples else raw_avg_round
     avg_speed_kmh = round((400.0 / max(18.0, raw_avg)) * 3.6, 1)
 
     return {
         "sample_count": len(norm_samples),
         "raw_avg_last400": raw_avg_round,
+        "raw_best_last400": raw_best_round,
         "avg_speed_kmh": avg_speed_kmh,
         "norm_avg_last400": round(norm_avg, 2),
         "norm_best_last400": round(norm_best, 2),
@@ -1640,29 +1642,31 @@ def analyze_race_quant(
             adj += 0.06
 
         # 6) 步速錯配紅利 / 懲罰（強化單騎放頭／前二位控制步速紅利）
+        pace_adj = 0.0
         if pace_regime == "FAST":
             if st_name in ("居中", "後追"):
-                adj -= 0.10
+                pace_adj = -0.10
             elif st_name == "領放":
-                adj += 0.11
+                pace_adj = 0.11
                 risks.append("快步速前領互燒消耗")
         elif pace_regime == "SLOW":
             if p_idx == 0:
-                adj -= 0.16
+                pace_adj = -0.16
                 highlights.append("單騎順放賺慢步速")
             elif p_idx == 1:
-                adj -= 0.09
+                pace_adj = -0.09
                 highlights.append("慢步速貼放佔先機")
             elif st_name == "後追":
-                adj += 0.11
+                pace_adj = 0.11
                 risks.append("慢步速後追蝕形勢")
         elif lone_speed_mode:
             if p_idx == 0:
-                adj -= 0.12
+                pace_adj = -0.12
                 highlights.append("單騎領放無人迫搶")
             elif p_idx == 1:
-                adj -= 0.06
+                pace_adj = -0.06
                 highlights.append("少前領貼放賺形勢")
+        adj += pace_adj
 
         # 7) Gemini 戰術回饋修正（finish_adj + 簡短戰術標籤）
         tac_ov = tac_by_hno.get(hno) or {}
@@ -1678,6 +1682,7 @@ def analyze_race_quant(
         base_adj_map[hno] = adj_last400_pre
         prelim_meta[hno] = {
             "adj": adj,
+            "pace_adj_sec": round(pace_adj, 3),
             "highlights": highlights,
             "risks": risks,
         }
@@ -1785,9 +1790,12 @@ def analyze_race_quant(
 
         trip_sim = {
             "avg_last400": prof_stats["raw_avg_last400"],
+            "raw_best_last400": prof_stats["raw_best_last400"],
             "avg_speed_kmh": prof_stats["avg_speed_kmh"],
             "norm_avg_last400": prof_stats["norm_avg_last400"],
             "norm_best_last400": prof_stats["norm_best_last400"],
+            "adj_last400": adj_last400,
+            "pace_adj_sec": pm["pace_adj_sec"],
             "last400_std": prof_stats["last400_std"],
             "sample_count": prof_stats["sample_count"],
             "extra_dist_m": mc_h["avg_extra_dist_m"],
@@ -1795,6 +1803,8 @@ def analyze_race_quant(
             "traffic_delay_sec": mc_h["avg_traffic_delay_sec"],
             "trip_loss_sec": mc_h["avg_trip_loss_sec"],
             "nominal_extra_dist_m": extra_dist_m,
+            "nominal_extra_dist_sec": round(lane_tax, 3),
+            "nominal_traffic_delay": round(traffic_delay, 3),
             "boxed_in_pct": mc_h["boxed_in_pct"],
             "wide_trip_pct": mc_h["wide_trip_pct"],
             "clean_trip_pct": mc_h["clean_trip_pct"],
@@ -1804,6 +1814,7 @@ def analyze_race_quant(
             "horse_ahead": node["horse_ahead_hno"],
             "outer_blocker": node["outer_blocker_hno"],
             "is_boxed_nominal": traf["is_boxed_in"],
+            "style": st_name,
             "tactic": tactic,
         }
 
