@@ -222,24 +222,104 @@ def safe_goto(page, url: str, wait_table_ms: int = 3500):
     page.wait_for_timeout(600)
 
 
-def detect_active_meeting(page):
-    """每日自動偵測最新活躍賽日（不限星期幾、不限沙田或谷草）與第 1 場開跑時間"""
+def _lookup_sheet_today_meeting(ss, today_slash: str):
+    """若 Google Sheets《當日排位與晨操》已有今日賽日排位，回傳 (racecourse, max_race)。"""
+    if ss is None or not today_slash:
+        return None
+    try:
+        ws_card = ss.worksheet("當日排位與晨操")
+        rows = ws_card.get_all_values()[1:]
+        rnos = []
+        course_found = ""
+        for r in rows:
+            if len(r) >= 4 and str(r[1]).strip() == today_slash:
+                try:
+                    rnos.append(int(re.sub(r"[^\d]", "", str(r[3]))))
+                except ValueError:
+                    pass
+                c_txt = str(r[2]).strip().upper()
+                if "HV" in c_txt or "跑馬地" in c_txt or "谷" in c_txt:
+                    course_found = "HV"
+                elif "ST" in c_txt or "沙田" in c_txt:
+                    course_found = "ST"
+        if rnos:
+            return (course_found or "ST", max(rnos))
+    except Exception:
+        pass
+    return None
+
+
+def resolve_active_meeting_date(
+    combined_html: str,
+    env_date: str = "",
+    now_hkt: datetime | None = None,
+    sheet_today_info: tuple | None = None,
+) -> str:
+    """從 HKJC 排位頁 HTML 安全解析目標賽日：賽日 23:30 HKT 前強制鎖定今日，嚴防下午誤跳明日賽日。"""
+    if env_date:
+        return env_date.strip().replace("-", "/")
+    now_dt = now_hkt or datetime.now(HKT)
+    today_slash = now_dt.strftime("%Y/%m/%d")
+    before_cutoff = (now_dt.hour < 23) or (now_dt.hour == 23 and now_dt.minute < 30)
+
+    all_dates = []
+    for d in re.findall(r"racedate=(\d{4}/\d{2}/\d{2})", combined_html or ""):
+        if d not in all_dates:
+            all_dates.append(d)
+
+    # 雙重鎖定：只要未過賽日 23:30 HKT，且頁面或 Sheets 顯示今日有賽事，優先鎖定今日！
+    if before_cutoff and (today_slash in all_dates or sheet_today_info is not None):
+        return today_slash
+
+    return all_dates[0] if all_dates else ""
+
+
+def detect_active_meeting(page, ss=None):
+    """每日自動偵測最新活躍賽日（不限星期幾、不限沙田或谷草）與第 1 場開跑時間；賽日當日 23:30 前強制鎖定今日。"""
     safe_goto(page, "https://racing.hkjc.com/zh-hk/local/information/racecard", wait_table_ms=12000)
     html = page.content()
     soup = BeautifulSoup(html, "html.parser")
     full_text = soup.get_text(" ", strip=True)
     combined = page.url + "\n" + html
 
-    date_match = re.search(r"racedate=(\d{4}/\d{2}/\d{2})", combined)
+    now_hkt = datetime.now(HKT)
+    today_slash = now_hkt.strftime("%Y/%m/%d")
+    env_date = os.environ.get("RACE_DATE", "").strip().replace("-", "/")
+    sheet_today_info = None if env_date else _lookup_sheet_today_meeting(ss, today_slash)
+
+    r_date = resolve_active_meeting_date(
+        combined,
+        env_date=env_date,
+        now_hkt=now_hkt,
+        sheet_today_info=sheet_today_info,
+    )
+
+    # 若預設頁面跳到明日（例如連跑日 12/26 下午跳去 12/27），改開目標賽日排位頁取得正確馬場與場數
+    page_first_match = re.search(r"racedate=(\d{4}/\d{2}/\d{2})", combined)
+    page_first_date = page_first_match.group(1) if page_first_match else ""
+    if r_date and page_first_date and page_first_date != r_date:
+        try:
+            target_url = f"https://racing.hkjc.com/zh-hk/local/information/racecard?racedate={r_date}"
+            safe_goto(page, target_url, wait_table_ms=10000)
+            html2 = page.content()
+            if r_date in (page.url + "\n" + html2):
+                html = html2
+                soup = BeautifulSoup(html, "html.parser")
+                full_text = soup.get_text(" ", strip=True)
+                combined = page.url + "\n" + html
+        except Exception:
+            pass
+
     course_match = re.search(r"Racecourse=(ST|HV)", combined, re.I)
     race_nos = [int(x) for x in re.findall(r"RaceNo=(\d+)", combined)]
 
-    env_date = os.environ.get("RACE_DATE", "").strip().replace("-", "/")
-    r_date = env_date or (date_match.group(1) if date_match else "")
+    default_course = sheet_today_info[0] if (sheet_today_info and r_date == today_slash) else "ST"
+    default_max_race = sheet_today_info[1] if (sheet_today_info and r_date == today_slash) else 10
+
     r_course = os.environ.get("RACECOURSE", "").strip().upper() or (
-        course_match.group(1).upper() if course_match else "ST"
+        course_match.group(1).upper() if course_match else default_course
     )
-    max_race = max(race_nos) if race_nos else 10
+    max_race = max(race_nos) if race_nos else default_max_race
 
     r1_dt = None
     if r_date:
@@ -2199,7 +2279,7 @@ def main():
             viewport={"width": 1280, "height": 800}
         )
         page = context.new_page()
-        r_date, r_course, max_race, r1_dt = detect_active_meeting(page)
+        r_date, r_course, max_race, r1_dt = detect_active_meeting(page, ss=ss)
         r1_str = r1_dt.strftime("%H:%M") if r1_dt else "未知"
         print(f"目標賽日: {r_date} | 馬場: {r_course} | 場數: {max_race} | 頭場: {r1_str} | 模式: {mode}")
         if mode == "odds":

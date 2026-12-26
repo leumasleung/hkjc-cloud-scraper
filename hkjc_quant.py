@@ -499,13 +499,17 @@ def classify_running_style_and_incidents(h_runs: list[dict], gear_info: dict, di
         if any(k in inc for k in ("慢閘", "出閘緩慢", "出閘笨拙", "躍出時失地", "失地甚多")):
             slow_gate_cnt += 1
         if idx <= 1 and any(
-            k in inc for k in ("受困", "未能望空", "勒避", "收慢避開", "走外疊", "沒有遮擋", "受阻")
+            k in inc
+            for k in (
+                "受困", "未能望空", "勒避", "收慢避開", "走外疊", "沒有遮擋", "受阻",
+                "失蹄", "嚴重失蹄", "失去平衡", "嚴重擠迫", "大力觸碰", "受擠碰",
+            )
         ):
             plc = safe_int(re.sub(r"[^\d]", "", str(r.get("名次", ""))), 99)
-            if plc and 2 <= plc <= 8:
+            if plc and 2 <= plc <= 10:
                 excused_recent = True
                 if not excuse_note:
-                    excuse_note = f"近仗受阻可平反(*{r.get('場次', '')}場:{inc[:28]})"
+                    excuse_note = f"近仗受阻/失蹄可平反(*{r.get('場次', '')}場:{inc[:28]})"
 
     if early_positions:
         w_sum = sum(w for _, w in early_positions)
@@ -623,11 +627,13 @@ def parse_wind_environment(weather_row: dict, venue_type: str) -> dict:
         is_tailwind = any(d in wind_raw for d in ("東南", "南風", "偏南"))
 
     strong = spd >= 25.0 or gst >= 40.0
+    breezy = spd >= 15.0 or gst >= 20.0
     return {
         "wind_str": wind_raw,
         "speed_kmh": spd,
         "gust_kmh": gst,
         "is_strong": strong,
+        "is_breezy": breezy,
         "is_headwind": is_headwind,
         "is_tailwind": is_tailwind,
     }
@@ -1130,29 +1136,39 @@ def solve_straight_traffic(
 
             if ahead_hno and ahead_hno in adj_last400_map:
                 closing_speed = adj_last400_map[ahead_hno] - my_l400
-                fade_wall = (closing_speed > 0.22) or (ahead_gap <= 1.3 and closing_speed > 0.05)
+                width_m = float(geom.get("width_m") or 24.0)
+                is_st_wide_turf = (venue_type == "ST_TURF" and width_m >= 26.0)
+                if is_st_wide_turf:
+                    # 沙田闊跑道(A/A+3/B 欄，闊 26–30.5m、直路 430m)找位空間遠大於跑馬地窄彎
+                    fade_wall = (closing_speed > 0.34) or (ahead_gap <= 0.95 and closing_speed > 0.14)
+                    box_scale, box_cap = 0.68, 0.28
+                elif venue_type in ("ST_TURF", "ST_AWT"):
+                    fade_wall = (closing_speed > 0.27) or (ahead_gap <= 1.15 and closing_speed > 0.09)
+                    box_scale, box_cap = 0.85, 0.34
+                else:
+                    fade_wall = (closing_speed > 0.22) or (ahead_gap <= 1.3 and closing_speed > 0.05)
+                    box_scale, box_cap = 1.0, 0.42
+
                 if fade_wall:
                     if outer_blk and inner_blk:
                         is_boxed_in = True
                         slow_pen = 0.05 if rs["slow_gate_freq"] >= 0.3 else 0.0
-                        traffic_delay = round(
-                            min(0.42, 0.17 + max(0.0, closing_speed) * 0.28 + slow_pen),
-                            3,
-                        )
+                        raw_delay = 0.17 + max(0.0, closing_speed) * 0.28 + slow_pen
+                        traffic_delay = round(min(box_cap, raw_delay * box_scale), 3)
                         lane_fin = round(min(4.8, lane_400 + 1.3), 2)
                         tactic = f"{d}檔貼欄防前車減速塞車" if lane_400 <= 1.4 else f"{d}檔防前車轉弱受困遲望空"
                     elif not outer_blk:
-                        traffic_delay = round(min(0.09, 0.04 + max(0.0, closing_speed) * 0.06), 3)
+                        traffic_delay = round(min(0.09, (0.04 + max(0.0, closing_speed) * 0.06) * box_scale), 3)
                         lane_fin = round(min(4.6, lane_400 + (1.1 if pos_400m >= 2.0 else 0.8)), 2)
                         tactic = f"{d}檔遮擋順移出外疊望空"
                     else:
-                        traffic_delay = 0.07
+                        traffic_delay = round(0.07 * box_scale, 3)
                         lane_fin = round(max(1.0, lane_400 - 0.6), 2)
                         tactic = f"{d}檔外受封改借內欄楔位"
                 else:
                     # 前車未明顯減速，順勢跟進望空
                     if lane_400 <= 1.4 and outer_blk and node["outer_faster_cnt"] >= 2:
-                        traffic_delay = 0.05
+                        traffic_delay = round(0.05 * box_scale, 3)
                         lane_fin = round(min(4.0, lane_400 + 0.9), 2)
                         tactic = f"{d}檔內欄省位待機移出"
                     else:
@@ -1228,6 +1244,7 @@ def run_monte_carlo_sim(
         cum_p.append((acc, lbl))
 
     is_st_1000 = geom["venue_type"] == "ST_TURF" and dist == 1000
+    is_st_long_straight = geom["venue_type"] in ("ST_TURF", "ST_AWT")
     runners_by_hno = {rs["hno"]: rs for rs in runners_state}
 
     win_cnt = {rs["hno"]: 0 for rs in runners_state}
@@ -1243,6 +1260,7 @@ def run_monte_carlo_sim(
     qpl_counts: dict[str, int] = {}
 
     wind_strong_hw = bool(wind_env.get("is_strong") and wind_env.get("is_headwind"))
+    wind_breezy_turn = bool(wind_env.get("is_breezy") and not is_st_1000)
     n = max(1, int(n_trials))
 
     for _ in range(n):
@@ -1271,7 +1289,7 @@ def run_monte_carlo_sim(
             pref_lane_overrides=pref_lane_overrides,
         )
 
-        # 步速與個人波動影響末 400m
+        # 步速與個人波動影響末 400m（嚴防與 base_adj_map 重複疊加單騎紅利）
         trial_l400: dict[str, float] = {}
         for rs in runners_state:
             hno = rs["hno"]
@@ -1279,25 +1297,26 @@ def run_monte_carlo_sim(
             node = grid_map[hno]
             pace_delta = 0.0
             if t_pace != pace_regime:
-                # 轉換步速相較基準步速的邊際調整
+                # 轉換步速相較基準步速的邊際調整（沙田長直路慢步速紅利收斂）
+                slow_lead_gain = -0.05 if is_st_long_straight else -0.09
+                slow_close_pen = 0.05 if is_st_long_straight else 0.09
                 def _pe(pr: str) -> float:
                     if pr == "FAST":
-                        return -0.10 if st_name in ("居中", "後追") else (0.11 if st_name == "領放" else 0.0)
+                        return -0.09 if st_name in ("居中", "後追") else (0.11 if st_name == "領放" else 0.0)
                     if pr == "SLOW":
-                        return -0.10 if node["p_idx"] <= 1 else (0.11 if st_name == "後追" else 0.0)
+                        return slow_lead_gain if node["p_idx"] <= 1 else (slow_close_pen if st_name == "後追" else 0.0)
                     return 0.0
                 pace_delta = _pe(t_pace) - _pe(pace_regime)
 
             wind_delta = 0.0
             if wind_strong_hw:
                 wind_delta = 0.14 if not node["has_cover"] else 0.02
-
-            lone_bonus = 0.0
-            if lone_speed_mode and t_pace != "FAST":
-                lone_bonus = -0.09 if node["p_idx"] == 0 else (-0.05 if node["p_idx"] == 1 else 0.0)
+            elif wind_breezy_turn and not node["has_cover"]:
+                # 清勁風(15+ km/h)轉彎賽：對面直路或外疊無遮擋頂風消耗（2026/12/26 沙田實戰校準）
+                wind_delta = 0.05
 
             sigma = max(0.28, profile_map[hno]["last400_std"] * 1.08)
-            val = base_adj_map[hno] + pace_delta + lone_bonus + wind_delta + rng.gauss(0.0, sigma)
+            val = base_adj_map[hno] + pace_delta + wind_delta + rng.gauss(0.0, sigma)
             trial_l400[hno] = max(20.6, min(26.4, val))
 
         traf_map = solve_straight_traffic(
@@ -1578,13 +1597,16 @@ def analyze_race_quant(
             adj += 0.07
             risks.append(f"頂磅{actual_wt}磅遇消耗局")
 
-        # 3) 真實風阻折算
+        # 3) 真實風阻折算（強逆風＋清勁風轉彎賽無遮擋頂風）
         if wind_env["is_strong"] and wind_env["is_headwind"]:
             if not has_cover:
                 adj += 0.18
                 risks.append("直路強逆風無遮擋頂風")
             else:
                 adj += 0.03
+        elif wind_env.get("is_breezy") and not is_st_1000 and not has_cover:
+            adj += 0.06
+            risks.append("清勁風無遮擋頂風消耗")
 
         # 4) 年齡成長 × 操練負荷（含從化低快操豁免）
         age_m = re.search(r"(\d+)\s*歲?", str(r["prof"].get("出生地/馬齡", "")))
@@ -1605,13 +1627,15 @@ def analyze_race_quant(
                 adj += 0.10
 
         # 5) 升降班、評分反彈區、路程/場地/騎練專長與傷患平反
+        class_step_up = False
         if r["runs"]:
             last_cls_rank = CLASS_RANK_MAP.get(str(r["runs"][0].get("班次", "")).strip(), today_cls_rank)
             if today_cls_rank - last_cls_rank >= 0.8:
                 adj -= 0.11
                 highlights.append(f"降班作戰({r['runs'][0].get('班次')}→{r_class})")
             elif last_cls_rank - today_cls_rank >= 0.8:
-                adj += 0.07
+                class_step_up = True
+                adj += 0.08
                 risks.append(f"升班挑戰({r['runs'][0].get('班次')}→{r_class})")
 
         cur_rtg = safe_int(r["prof"].get("現時評分"))
@@ -1642,7 +1666,7 @@ def analyze_race_quant(
             highlights.append(r["gear"]["note"])
 
         if r["style"]["excused_recent"]:
-            adj -= 0.09
+            adj -= 0.10
             highlights.append(r["style"]["excuse_note"])
 
         vet_txt = str(r["card"].get("獸醫摘要", "")).strip()
@@ -1654,9 +1678,13 @@ def analyze_race_quant(
             adj -= 0.11
             highlights.append("臨場真錢落飛支持")
         elif r["is_drifter"]:
-            adj += 0.06
+            adj += 0.05
 
-        # 6) 步速錯配紅利 / 懲罰（強化單騎放頭／前二位控制步速紅利）
+        # 6) 步速錯配紅利 / 懲罰（依沙田長直路 vs 跑馬地短直路分流，且初升班／清勁風無遮擋領放不送紅利）
+        is_st_venue = venue_type in ("ST_TURF", "ST_AWT")
+        suppress_st_lead_bonus = is_st_venue and (
+            class_step_up or (bool(wind_env.get("is_breezy")) and not has_cover)
+        )
         pace_adj = 0.0
         if pace_regime == "FAST":
             if st_name in ("居中", "後追"):
@@ -1666,20 +1694,22 @@ def analyze_race_quant(
                 risks.append("快步速前領互燒消耗")
         elif pace_regime == "SLOW":
             if p_idx == 0:
-                pace_adj = -0.16
-                highlights.append("單騎順放賺慢步速")
+                if not suppress_st_lead_bonus:
+                    pace_adj = -0.06 if is_st_venue else -0.11
+                    highlights.append("單騎順放賺慢步速")
             elif p_idx == 1:
-                pace_adj = -0.09
-                highlights.append("慢步速貼放佔先機")
+                if not suppress_st_lead_bonus:
+                    pace_adj = -0.03 if is_st_venue else -0.05
+                    highlights.append("慢步速貼放佔先機")
             elif st_name == "後追":
-                pace_adj = 0.11
+                pace_adj = 0.04 if is_st_venue else 0.07
                 risks.append("慢步速後追蝕形勢")
         elif lone_speed_mode:
-            if p_idx == 0:
-                pace_adj = -0.12
+            if p_idx == 0 and not suppress_st_lead_bonus:
+                pace_adj = -0.05 if is_st_venue else -0.08
                 highlights.append("單騎領放無人迫搶")
-            elif p_idx == 1:
-                pace_adj = -0.06
+            elif p_idx == 1 and not suppress_st_lead_bonus:
+                pace_adj = -0.02 if is_st_venue else -0.04
                 highlights.append("少前領貼放賺形勢")
         adj += pace_adj
 
@@ -1701,6 +1731,23 @@ def analyze_race_quant(
             "highlights": highlights,
             "risks": risks,
         }
+
+    # 8) 沙田長直路硬核純末段速度 Top 2 加成（2026/12/26 沙田草地 A 欄實戰校準）
+    if venue_type == "ST_TURF" and dist >= 1200 and base_adj_map:
+        raced_l400 = sorted(
+            (profile_map[h]["raw_avg_last400"], h)
+            for h in base_adj_map
+            if profile_map[h]["sample_count"] >= 1
+        )
+        if len(raced_l400) >= 4:
+            med_raw_l400 = raced_l400[len(raced_l400) // 2][0]
+            for raw_t, hno in raced_l400[:2]:
+                if (med_raw_l400 - raw_t) >= 0.35:
+                    has_cov = nominal_grid[hno]["has_cover"]
+                    fin_boost = -0.10 if (wind_env.get("is_breezy") and has_cov) else -0.08
+                    base_adj_map[hno] = round(max(20.6, base_adj_map[hno] + fin_boost), 3)
+                    prelim_meta[hno]["adj"] = round(prelim_meta[hno]["adj"] + fin_boost, 3)
+                    prelim_meta[hno]["highlights"].append(f"沙田長直路硬核末段Top2(均末{raw_t:.2f}s)")
 
     # 市場先驗收斂（Market-Anchored Prior Shrinkage）：
     # 1) 初出馬（sample_count == 0）先錨定於「同場有往績馬中位數 + 0.15s」防虛快，並給予更高市場先驗權重（60%）
@@ -2284,20 +2331,18 @@ def evaluate_pool_betting(
             "pq_switch": "關閉",
         }
 
-    # Gate A：五班混戰無絕對優勢 → 預設 PASS
-    if is_class5 and top3_prob_sum < 46.0:
+    # Gate A：全線第五班賽事強制 PASS（2026/12/26 實戰覆盤升級：草地/泥地五班一律 0 注觀望）
+    if is_class5:
         return {
             "status": "PASS",
-            "status_label": f"🔴 第五班混戰觀望(Top3勝率{top3_prob_sum}%)",
+            "status_label": f"🔴 第五班強制觀望(高波動0注·Top3勝率{top3_prob_sum}%)",
             "bet_mode": "完全忍手不下注 (PASS)",
-            "bet_combo": f"PASS（第五班混戰，觀察：{fmt_horse(h1)} 、 {fmt_horse(h2)}）",
-            "pool_math": f"第五班波動大且Top3勝率僅 {top3_prob_sum}%，未達強優勢出擊門檻{mc_insight}",
+            "bet_combo": f"PASS（第五班強制0注，觀察：{fmt_horse(h1)} 、 {fmt_horse(h2)}）",
+            "pool_math": f"第五班波動極高按紀律全線PASS（Top3勝率 {top3_prob_sum}%）{mc_insight}",
             "pq_switch": "關閉",
         }
 
     allow_action = True
-    if is_class5 and not (top3_prob_sum >= 54.0 and top3_vs_4th_gap >= 3.0):
-        allow_action = False
     if h1_high_boxed:
         allow_action = False
 
@@ -2341,7 +2386,7 @@ def evaluate_pool_betting(
                 "pq_switch": "關閉",
             }
 
-    # 🟡 MICRO 條件：不適合 3 注互串出擊時，尋找 1~2 注高命中×高值搏的小注（Q / PQ / WIN）
+    # 🟡 MICRO 條件：不適合 3 注互串出擊時，尋找 1~2 注高命中×高值搏的小注（以最強正路核心作膽，禁冷馬硬反大熱）
     micro_legs = []
 
     def _leg_ok(x: dict) -> bool:
@@ -2350,25 +2395,32 @@ def evaluate_pool_betting(
             return True
         return (ts_x.get("mc_top2_pct", 0.0) >= 8.0) or bool(x.get("is_steamer"))
 
-    # 情境 1：有 1~2 注甜區連贏 Q（8.0 ~ 48.0 倍，其中一駒為 Top2 主力，且兩駒均須具 MC>=8% 或落飛支撐）
-    sweet_qs = [
-        p for p in pairs_meta
-        if p["q"] and 8.0 <= p["q"] <= 48.0
-        and (p["lo"]["ai_rank"] <= 2 or p["hi"]["ai_rank"] <= 2)
-        and _leg_ok(p["lo"]) and _leg_ok(p["hi"])
-    ]
-    # 情境 2：首選或次選本身是 6.0 ~ 18.0 倍高期望值半冷（單 W + 穩膽 PQ 雙保險 2 注）
+    # 情境 1：有 1~2 注甜區連贏 Q（8.0 ~ 48.0 倍，優先以 ai_rank==1 核心主膽作膽，避免次級冷馬當單膽）
+    sweet_qs = sorted(
+        [
+            p for p in pairs_meta
+            if p["q"] and 8.0 <= p["q"] <= 48.0
+            and (p["lo"]["ai_rank"] <= 2 or p["hi"]["ai_rank"] <= 2)
+            and _leg_ok(p["lo"]) and _leg_ok(p["hi"])
+        ],
+        key=lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, p["q"]),
+    )
+    # 情境 2：首選（ai_rank == 1）本身是 5.0 ~ 12.0 倍非回飛半冷穩膽（單 W + 穩膽 PQ 雙保險 2 注）
     value_win = next(
         (
-            x for x in top3[:2]
-            if x["win_odds"] and 6.0 <= x["win_odds"] <= 18.5 and (x["ai_win_prob"] * x["win_odds"]) >= 108.0
+            x for x in top3[:1]
+            if x["win_odds"]
+            and 5.0 <= x["win_odds"] <= 12.0
+            and not x.get("is_drifter")
+            and (x["ai_win_prob"] * x["win_odds"]) >= 108.0
+            and ((x.get("trip_sim") or {}).get("boxed_in_pct", 0.0) < 40.0)
         ),
         None,
     )
-    # 情境 3：穩健高命中位置 PQ（5.5 ~ 22.0 倍）
+    # 情境 3：穩健高命中位置 PQ（5.5 ~ 22.0 倍，優先包含核心主膽）
     sweet_pqs = sorted(
         [p for p in pairs_meta if p["pq"] and 5.5 <= p["pq"] <= 22.0],
-        key=lambda p: p["pq"],
+        key=lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, p["pq"]),
     )
 
     if value_win and sweet_pqs:

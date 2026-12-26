@@ -514,6 +514,120 @@ class TestHkjcQuant2D(unittest.TestCase):
         dossier = build_race_dossier_dict(q_res, weather_row, odds_row)
         self.assertEqual(dossier["賠率更新時間"], "2026-12-26 12:30")
 
+    def test_scraper_date_lock_prevents_afternoon_jump_to_tomorrow(self):
+        import ast
+        import re as _re
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        from pathlib import Path
+
+        src = Path("scraper.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        fn_node = next(
+            n for n in tree.body
+            if isinstance(n, ast.FunctionDef) and n.name == "resolve_active_meeting_date"
+        )
+        ns = {"re": _re, "datetime": _dt, "HKT": _tz(_td(hours=8))}
+        exec(compile(ast.Module(body=[fn_node], type_ignores=[]), "scraper.py", "exec"), ns)
+        resolve_fn = ns["resolve_active_meeting_date"]
+
+        hkt = _tz(_td(hours=8))
+        afternoon_1226 = _dt(2026, 12, 26, 14, 45, tzinfo=hkt)
+        # 即使 HKJC 頁面第一個連結跳去 2026/12/27，只要頁面或 Sheets 顯示今日有賽，23:30 前強制鎖定今日
+        html_both = '<a href="?racedate=2026/12/27">明日</a><a href="?racedate=2026/12/26">今日</a>'
+        self.assertEqual(resolve_fn(html_both, now_hkt=afternoon_1226), "2026/12/26")
+
+        html_only_tmr = '<a href="?racedate=2026/12/27">明日</a>'
+        self.assertEqual(
+            resolve_fn(html_only_tmr, now_hkt=afternoon_1226, sheet_today_info=("ST", 11)),
+            "2026/12/26",
+        )
+        # 23:35 HKT（當日完賽後）才允許自動切換到明日
+        late_night = _dt(2026, 12, 26, 23, 35, tzinfo=hkt)
+        self.assertEqual(
+            resolve_fn(html_only_tmr, now_hkt=late_night, sheet_today_info=("ST", 11)),
+            "2026/12/27",
+        )
+
+    def test_stumble_excuse_and_sha_tin_wide_traffic_calibration(self):
+        from hkjc_quant import classify_running_style_and_incidents, solve_straight_traffic
+
+        gear_dummy = {"speed_catalyst": False, "relax_catalyst": False, "tt_catalyst": False, "note": ""}
+        runs = [{
+            "場次": "229",
+            "途程": "1200",
+            "名次": "05",
+            "沿途走位": "7 6 5",
+            "競賽事件/備註": "出閘笨拙，其後不久嚴重失蹄，失去平衡及失地。",
+        }]
+        st_info = classify_running_style_and_incidents(runs, gear_dummy, 1400)
+        self.assertTrue(st_info["excused_recent"])
+
+        # 同樣前車較慢 0.28s 場景：跑馬地窄彎判塞車，沙田 30.5m 闊 A 欄不誤判死牆塞車
+        grid = {
+            "1": {"lane_400": 1.0, "pos_400m": 2.0, "p_idx": 3, "horse_ahead_hno": "2", "ahead_gap": 1.1,
+                  "outer_blocker_hno": "3", "inner_blocked": True, "outer_faster_cnt": 1, "wide_no_cover": False},
+            "2": {"lane_400": 1.0, "pos_400m": 0.9, "p_idx": 1, "horse_ahead_hno": None, "ahead_gap": None,
+                  "outer_blocker_hno": None, "inner_blocked": True, "outer_faster_cnt": 0, "wide_no_cover": False},
+        }
+        l400 = {"1": 22.72, "2": 23.00}
+        rb = {
+            "1": {"draw": 3, "style": "居中", "slow_gate_freq": 0.0},
+            "2": {"draw": 1, "style": "領放", "slow_gate_freq": 0.0},
+        }
+        hv_tr = solve_straight_traffic(grid, l400, rb, {"venue_type": "HV_TURF", "width_m": 22.8}, 1200, "好地", False)
+        st_tr = solve_straight_traffic(grid, l400, rb, {"venue_type": "ST_TURF", "width_m": 30.5}, 1200, "好地", False)
+        self.assertTrue(hv_tr["1"]["is_boxed_in"])
+        self.assertFalse(st_tr["1"]["is_boxed_in"])
+        self.assertLess(st_tr["1"]["traffic_delay"], hv_tr["1"]["traffic_delay"])
+
+    def test_sha_tin_breezy_wind_and_class_step_up_suppresses_lone_speed(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        # 設為沙田 A 欄 1400m 第三班＋清勁西南風 19km/h（模擬 2026/12/26 實況）
+        for c in r_cards:
+            c["馬場欄位"] = 'ST (草地"A"賽道)'
+            c["途程"] = "1400"
+            c["班次"] = "第三班"
+        weather_row["直路風向風速"] = "西南 風速19km/h (陣風22km/h)"
+        # 設 1 號為升班單騎領放馬（四班升三班，末段慢），設 2 號為全場最快均末後追馬
+        runs_by_hid[r_cards[0]["horse_id"]][0]["班次"] = "第四班"
+        runs_by_hid[r_cards[0]["horse_id"]][0]["沿途走位"] = "1 1 1 1"
+        runs_by_hid[r_cards[0]["horse_id"]][0]["末400秒數"] = "24.20"
+        for rr in runs_by_hid[r_cards[1]["horse_id"]]:
+            rr["沿途走位"] = "7 7 6 2"
+            rr["末400秒數"] = "22.25"
+
+        res = analyze_race_quant(9, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        leader = next(x for x in res["ranked_runners"] if x["hno"] == "1")
+        closer = next(x for x in res["ranked_runners"] if x["hno"] == "2")
+        self.assertGreaterEqual(leader["trip_sim"]["pace_adj_sec"], 0.0)
+        self.assertLess(leader["trip_sim"]["mc_top2_pct"], 55.0)
+        self.assertTrue(any("硬核末段Top2" in h for h in closer["highlights"]))
+
+    def test_class5_always_pass_even_with_high_top3_prob(self):
+        from hkjc_quant import evaluate_pool_betting
+
+        fake_ranked = [
+            {"hno": "1", "card": {"馬名": "甲"}, "ai_rank": 1, "ai_win_prob": 30.0, "win_odds": 3.5, "pos_400m": 1.0,
+             "is_steamer": True, "is_drifter": False, "trip_sim": {"boxed_in_pct": 5.0, "clean_trip_pct": 90.0, "mc_top2_pct": 45.0}},
+            {"hno": "2", "card": {"馬名": "乙"}, "ai_rank": 2, "ai_win_prob": 22.0, "win_odds": 5.0, "pos_400m": 2.0,
+             "is_steamer": False, "is_drifter": False, "trip_sim": {"boxed_in_pct": 10.0, "clean_trip_pct": 85.0, "mc_top2_pct": 35.0}},
+            {"hno": "3", "card": {"馬名": "丙"}, "ai_rank": 3, "ai_win_prob": 15.0, "win_odds": 9.0, "pos_400m": 3.0,
+             "is_steamer": False, "is_drifter": False, "trip_sim": {"boxed_in_pct": 12.0, "clean_trip_pct": 80.0, "mc_top2_pct": 22.0}},
+            {"hno": "4", "card": {"馬名": "丁"}, "ai_rank": 4, "ai_win_prob": 8.0, "win_odds": 18.0, "pos_400m": 4.0,
+             "is_steamer": False, "is_drifter": False, "trip_sim": {"boxed_in_pct": 15.0, "clean_trip_pct": 75.0, "mc_top2_pct": 10.0}},
+        ]
+        pe = evaluate_pool_betting(
+            fake_ranked[:3],
+            fake_ranked,
+            {"1-2": 9.0, "1-3": 18.0, "2-3": 26.0},
+            {"1-2": 3.5, "1-3": 6.5, "2-3": 8.5},
+            debutant_cnt=0,
+            bias_state={"confidence": "⚪"},
+            race_class="第五班",
+        )
+        self.assertEqual(pe["status"], "PASS")
+        self.assertIn("第五班強制", pe["status_label"])
+
 
 if __name__ == "__main__":
     unittest.main()

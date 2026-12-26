@@ -648,8 +648,10 @@ def assemble_18col_row(
         status = pe["status"]
     if q_res["debutant_cnt"] >= 4:
         status = "PASS"
+    if "第五班" in str(q_res.get("race_class", "")) or "Class 5" in str(q_res.get("race_class", "")):
+        status = "PASS"
     if not is_flagship_gemini and pe["status"] == "PASS":
-        if any(k in pe["status_label"] for k in ("黑盒", "第五班混戰", "高塞車", "雙熱過熱", "極端壓盤")):
+        if any(k in pe["status_label"] for k in ("黑盒", "第五班", "高塞車", "雙熱過熱", "極端壓盤")):
             status = "PASS"
 
     picked_nums = [

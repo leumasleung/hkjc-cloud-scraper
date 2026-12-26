@@ -182,7 +182,7 @@ def cmd_dossier(args: argparse.Namespace) -> None:
     if meta.get("track_bias"):
         print("TRACK_BIAS: " + json.dumps(meta["track_bias"], ensure_ascii=False))
 
-    # 賠率新鮮度檢查（距今 >45 分鐘且非完場歸檔時主動警示）
+    # 賠率新鮮度檢查（距今 >25 分鐘且非完場歸檔時主動警示；建議開跑前 15-20 分鐘才鎖定）
     now_hkt = datetime.now(HKT)
     rdate_norm = str(meta.get("race_date", "")).replace("-", "/").strip()
     today_hkt = now_hkt.strftime("%Y/%m/%d")
@@ -194,11 +194,11 @@ def cmd_dossier(args: argparse.Namespace) -> None:
             try:
                 odds_dt = datetime.strptime(m_ts.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=HKT)
                 mins_ago = int((now_hkt - odds_dt).total_seconds() // 60)
-                if mins_ago > 45:
+                if mins_ago > 25:
                     print(
                         f"⚠️ [賠率過時警示] 最新賠率快照已逾 {mins_ago} 分鐘（{odds_at}），"
-                        "中後場分析前請先執行 python3 scripts/cloud_dispatch.py trigger --mode weather_light --wait "
-                        "刷新臨場賠率，嚴防「下午假落飛／臨場派貨」陷阱！"
+                        f"開跑前 15–20 分鐘分析鎖定前請先執行 python3 scripts/cloud_dispatch.py trigger --mode weather_light --date {today_hkt} --wait "
+                        "刷新臨場賠率，嚴防「早盤假落飛／臨場派貨」陷阱！"
                     )
             except ValueError:
                 pass
