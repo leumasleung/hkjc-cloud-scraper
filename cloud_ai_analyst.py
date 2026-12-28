@@ -39,6 +39,7 @@ from hkjc_quant import (
     analyze_inday_postmortem_quant,
     analyze_race_quant,
     compute_empirical_standards,
+    filter_records_before_date,
     get_pair_odds,
     norm_date,
     normalize_tactical_overrides,
@@ -1028,18 +1029,18 @@ def main():
 
     horse_map = {str(r.get("horse_id", "")).strip(): r for r in horse_list if r.get("horse_id")}
     runs_by_hid: dict[str, list[dict]] = {}
-    for r in all_runs:
+    for r in filter_records_before_date(all_runs, target_date, ("日期",)):
         hid = str(r.get("horse_id", "")).strip()
         if hid:
             runs_by_hid.setdefault(hid, []).append(r)
 
     trials_by_hid: dict[str, list[dict]] = {}
-    for t in all_trials:
+    for t in filter_records_before_date(all_trials, target_date, ("試閘日期", "日期")):
         hid = str(t.get("horse_id", "")).strip()
         if hid:
             trials_by_hid.setdefault(hid, []).append(t)
 
-    std_lookup = compute_empirical_standards(std_rows, all_runs)
+    std_lookup = compute_empirical_standards(std_rows, all_runs, before_date=target_date)
 
     day_weather = sorted(
         [w for w in weather_rows if norm_date(w.get("賽日")) == target_date],

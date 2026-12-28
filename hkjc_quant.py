@@ -105,6 +105,29 @@ def norm_date(val: Any) -> str:
     return ""
 
 
+def filter_records_before_date(
+    records: list[dict],
+    target_date: str,
+    date_keys: tuple[str, ...] = ("日期", "試閘日期"),
+) -> list[dict]:
+    """只保留日期嚴格早於 target_date 的歷史紀錄（防賽後入庫或回測偷看未來）；缺少日期欄位的測試資料預設保留。"""
+    t_norm = norm_date(target_date)
+    if not t_norm:
+        return list(records)
+    out = []
+    for rec in records:
+        r_date = ""
+        for dk in date_keys:
+            val = rec.get(dk)
+            if val:
+                r_date = norm_date(val)
+                if r_date:
+                    break
+        if (not r_date) or (r_date < t_norm):
+            out.append(rec)
+    return out
+
+
 def is_awt_track(course_str: str) -> bool:
     s = str(course_str or "").upper()
     return any(k in s for k in ("全天候", "AWT", "泥"))
@@ -329,9 +352,14 @@ def _normalize_class_label(cls_raw: Any) -> str:
     return s
 
 
-def compute_empirical_standards(std_rows: list[dict], all_runs: list[dict]) -> dict[tuple[str, int, str], dict]:
+def compute_empirical_standards(
+    std_rows: list[dict],
+    all_runs: list[dict],
+    before_date: str = "",
+) -> dict[tuple[str, int, str], dict]:
     """整合《跑道標準與紀錄時間》與《歷季賽績庫》好地頭馬/三甲中位數，確保標準完賽秒數與標準末400秒數絕不空白。"""
     lookup: dict[tuple[str, int, str], dict] = {}
+    eff_runs = filter_records_before_date(all_runs, before_date, ("日期",)) if before_date else all_runs
 
     def track_key(trk_txt: str) -> str:
         if is_awt_track(trk_txt):
@@ -356,7 +384,7 @@ def compute_empirical_standards(std_rows: list[dict], all_runs: list[dict]) -> d
     # 由歷季好地/好至快地前3名賽績計算實戰中位數補空（相容「好」「好/快」「好地」「好至快」「正常」）
     sec_buckets: dict[tuple[str, int, str], list[float]] = {}
     l400_buckets: dict[tuple[str, int, str], list[float]] = {}
-    for r in all_runs:
+    for r in eff_runs:
         plc = safe_int(re.sub(r"[^\d]", "", str(r.get("名次", ""))))
         if not plc or plc > 3:
             continue
@@ -559,8 +587,23 @@ def classify_running_style_and_incidents(h_runs: list[dict], gear_info: dict, di
     }
 
 
-def parse_inday_bias_state(postmortem_rows: list[dict], target_date: str, race_no: int) -> dict:
-    """讀取同賽日最新且涵蓋目標場次的《賽後覆盤與跑道狀態》結論（⚪/🟡/🔴）。"""
+def _extract_surface_segment(text: str, prefix: str) -> str:
+    """從混合賽道欄位文字（以 ｜ 分隔）擷取指定場地前綴（如「草地」「泥地」）的內容。"""
+    target = f"{prefix}:"
+    for seg in str(text or "").split("｜"):
+        s = seg.strip()
+        if s.startswith(target):
+            return s[len(target):].strip()
+    return ""
+
+
+def parse_inday_bias_state(
+    postmortem_rows: list[dict],
+    target_date: str,
+    race_no: int,
+    venue_type: str = "",
+) -> dict:
+    """讀取同賽日最新且涵蓋目標場次的《賽後覆盤與跑道狀態》結論（⚪/🟡/🔴），並依場地隔離與精準語句解析偏移。"""
     default_state = {
         "active": False,
         "confidence": "⚪",
@@ -592,16 +635,68 @@ def parse_inday_bias_state(postmortem_rows: list[dict], target_date: str, race_n
             return default_state
         latest = earlier[0]
 
+    row_course = str(latest.get("馬場/移欄", ""))
     ov = str(latest.get("劇本3覆蓋", ""))
     gl = str(latest.get("實測黃金跑線", ""))
     pb = str(latest.get("實測步速傾向", ""))
-    combined = f"{gl} {pb} {ov}"
 
-    conf = "🔴" if "🔴" in ov else ("🟡" if "🟡" in ov else "⚪")
-    favor_outer = any(k in combined for k in ("外疊", "中疊", "中外疊", "外檔", "2-4疊", "3-5疊"))
-    favor_inside = (not favor_outer) and any(k in combined for k in ("貼欄", "內欄", "1-2疊", "內檔"))
-    favor_front = any(k in combined for k in ("前領", "一放到底", "利放頭", "利跟前"))
-    favor_closer = (not favor_front) and any(k in combined for k in ("利後上", "後追", "中後追"))
+    if venue_type == "ST_AWT":
+        if "泥地:" in gl:
+            gl_seg = _extract_surface_segment(gl, "泥地")
+            pb_seg = _extract_surface_segment(pb, "泥地")
+            conf_src = gl_seg
+        elif is_awt_track(row_course) and "草地" not in row_course:
+            gl_seg, pb_seg, conf_src = gl, pb, ov
+        else:
+            return {
+                **default_state,
+                "source_race": str(latest.get("場次", "")),
+                "override_note": "沙田全天候泥地獨立場地：不套用草地場中覆盤偏移",
+            }
+    elif venue_type in ("ST_TURF", "HV_TURF"):
+        if is_awt_track(row_course) and "草地" not in row_course and "草地:" not in gl:
+            return {
+                **default_state,
+                "source_race": str(latest.get("場次", "")),
+                "override_note": "草地賽事不套用純泥地覆盤偏移",
+            }
+        gl_seg = _extract_surface_segment(gl, "草地") or gl
+        pb_seg = _extract_surface_segment(pb, "草地") or pb
+        conf_src = ov
+    else:
+        gl_seg = _extract_surface_segment(gl, "草地") or gl
+        pb_seg = _extract_surface_segment(pb, "草地") or pb
+        conf_src = ov
+
+    conf = "🔴" if "🔴" in conf_src else ("🟡" if "🟡" in conf_src else "⚪")
+
+    lane_src = gl_seg or ov
+    if any(k in gl_seg for k in ("發揮均衡", "無明顯偏", "無顯著偏", "樣本不足", "不納入轉彎")):
+        favor_outer = False
+        favor_inside = False
+    else:
+        favor_outer = any(
+            k in lane_src
+            for k in ("外疊", "中疊", "中外疊", "外移", "外檔主導", "利外檔", "偏利外檔", "2-4疊", "3-5疊")
+        )
+        favor_inside = (not favor_outer) and any(
+            k in lane_src
+            for k in ("貼欄", "內欄", "1-2疊", "內檔主導", "利內檔", "偏利內檔", "貼欄內檔")
+        )
+
+    pace_src = pb_seg or ("" if (pb_seg == "" and venue_type == "ST_AWT") else ov)
+    if "步速公平" in pb_seg or "步速均衡" in pb_seg:
+        favor_front = False
+        favor_closer = False
+    else:
+        favor_front = any(
+            k in pace_src
+            for k in ("偏利前領", "利前領", "前領佔優", "一放到底", "利放頭", "利跟前", "前領主導", "有利放頭")
+        )
+        favor_closer = (not favor_front) and any(
+            k in pace_src
+            for k in ("偏利後上", "利後上", "利後追", "利有遮擋", "後追佔優", "有利後上", "中後追衝刺", "利居中後追", "後追主導")
+        )
 
     return {
         "active": conf in ("🟡", "🔴"),
@@ -830,7 +925,7 @@ def infer_tactical_overrides_from_ai_row(
     a_row: dict | None,
     r_cards: list[dict] | None = None,
 ) -> dict | None:
-    """免改 Google Sheets 欄位：從已寫入之 AI 場次列自動反推步速與（旗艦鎖定場之）理想疊數。"""
+    """免改 Google Sheets 欄位：僅從已寫入之 AI 場次列反推步速 pace_override（不再回讀 R 欄疊數鎖死 MC 切入物理）。"""
     if not isinstance(a_row, dict) or not a_row:
         return None
 
@@ -843,37 +938,11 @@ def infer_tactical_overrides_from_ai_row(
     elif any(k in pace_txt for k in ("正常", "均衡")):
         pace_ov = "NORMAL"
 
-    is_flagship = (
-        "gemini旗艦" in str(a_row.get("判定標籤") or "").lower()
-        or "【gemini旗艦鎖定】" in str(a_row.get("觸發劇本") or "").lower()
-    )
-
-    is_st_1000 = False
-    if r_cards:
-        c0 = r_cards[0]
-        dist = safe_int(c0.get("途程"), 0) or 0
-        trk = str(c0.get("馬場欄位") or "")
-        is_st_1000 = (not is_awt_track(trk)) and (not is_hv_track(trk)) and dist == 1000
-
-    inferred_list: list[dict] = []
-    raw_r = str(a_row.get("最後400米走位推演") or "").strip()
-    if is_flagship and raw_r and not is_st_1000:
-        for ch in raw_r.replace("\n", "||").split("||"):
-            parts = [p.strip() for p in ch.split(":", 7)]
-            if len(parts) >= 3:
-                h_num = safe_int(re.sub(r"[^\d]", "", parts[0]), None)
-                l400 = safe_float(parts[2], None)
-                if h_num and l400 is not None and 0.8 <= l400 <= 5.0:
-                    inferred_list.append({
-                        "no": int(h_num),
-                        "pref_lane": max(1, min(4, int(round(l400)))),
-                    })
-
-    if not pace_ov and not inferred_list:
+    if not pace_ov:
         return None
     return {
         "pace_override": pace_ov,
-        "tactical_overrides": inferred_list,
+        "tactical_overrides": [],
     }
 
 
@@ -1392,7 +1461,22 @@ def run_monte_carlo_sim(
             sum_extra_s[hno] += extra_s
             sum_traf_s[hno] += tr["traffic_delay"]
 
-            t_tot = (node["pos_400m"] * 0.095) + trial_l400[hno] + extra_s + tr["traffic_delay"]
+            bias_delta = 0.0
+            if bias_state.get("active"):
+                w_mult = 0.08 if bias_state.get("confidence") == "🔴" else 0.05
+                if not is_st_1000:
+                    if bias_state.get("favor_outer") and tr["lane_fin"] >= 2.8:
+                        bias_delta -= w_mult
+                    elif bias_state.get("favor_inside") and tr["lane_fin"] <= 2.2:
+                        bias_delta -= w_mult * 0.8
+                    elif bias_state.get("favor_inside") and rs["draw"] >= 8 and rs.get("is_steamer"):
+                        bias_delta -= 0.04
+                if bias_state.get("favor_front") and rs["style"] in ("領放", "跟前"):
+                    bias_delta -= w_mult * 0.7
+                elif bias_state.get("favor_closer") and rs["style"] in ("居中", "後追"):
+                    bias_delta -= w_mult * 0.7
+
+            t_tot = (node["pos_400m"] * 0.095) + trial_l400[hno] + extra_s + tr["traffic_delay"] + bias_delta
             finish_list.append((t_tot, hno))
 
         finish_list.sort(key=lambda x: x[0])
@@ -1481,7 +1565,7 @@ def analyze_race_quant(
         going = "好地"
 
     std_sec, std_400 = resolve_race_standard(std_lookup, venue_type, dist, r_class)
-    bias_state = parse_inday_bias_state(postmortem_rows, target_date, race_no)
+    bias_state = parse_inday_bias_state(postmortem_rows, target_date, race_no, venue_type=venue_type)
     wind_env = parse_wind_environment(weather_row, venue_type)
 
     win_map = parse_odds_cell_map((odds_row or {}).get("獨贏賠率(WIN)", ""))
@@ -1505,8 +1589,8 @@ def analyze_race_quant(
         hno = str(safe_int(rc.get("馬號"), 0))
         hid = str(rc.get("horse_id", "")).strip()
         hprof = horse_map.get(hid, {})
-        h_runs = runs_by_hid.get(hid, [])
-        h_trials = trials_by_hid.get(hid, [])
+        h_runs = filter_records_before_date(runs_by_hid.get(hid, []), target_date, ("日期",))
+        h_trials = filter_records_before_date(trials_by_hid.get(hid, []), target_date, ("試閘日期", "日期"))
 
         wt_info = compute_weight_metrics(rc.get("負磅"), rc.get("騎師", ""), h_runs)
         gear_info = analyze_gear_transition(rc.get("配備", ""), h_runs, h_trials)
@@ -1562,6 +1646,7 @@ def analyze_race_quant(
             "avg_early_pos": eff_early,
             "avg_turn_pos": eff_turn,
             "slow_gate_freq": r["style"]["slow_gate_freq"],
+            "is_steamer": r["is_steamer"],
         })
     runners_by_hno_state = {rs["hno"]: rs for rs in runners_state}
 
@@ -1806,9 +1891,9 @@ def analyze_race_quant(
                     prelim_meta[hno]["adj"] = round(prelim_meta[hno]["adj"] + fin_boost, 3)
                     prelim_meta[hno]["highlights"].append(f"沙田長直路硬核末段Top2(均末{raw_t:.2f}s)")
 
-    # 市場先驗收斂（Market-Anchored Prior Shrinkage）：
-    # 1) 初出馬（sample_count == 0）先錨定於「同場有往績馬中位數 + 0.15s」防虛快，並給予更高市場先驗權重（60%）
-    # 2) 有往績馬保留 78% 物理訊號 + 22% 市場先驗，防 0.0% / 66% 假極端
+    # 初出馬貝氏先驗錨定（Market-Anchored Prior Shrinkage）：
+    # 1) 初出馬（sample_count == 0）無賽事時間樣本，錨定於「同場有往績馬中位數 + 0.15s」防虛快，並給予 60% 市場先驗
+    # 2) 有往績馬（sample_count > 0）保留 100% 純物理夾限時間，市場融合統一於第四輪單次執行（杜絕雙重收斂）
     if base_adj_map:
         raced_vals = sorted(
             v for h, v in base_adj_map.items() if profile_map[h]["sample_count"] > 0
@@ -1830,13 +1915,15 @@ def analyze_race_quant(
             for r, mp in zip(pre_runners, mkt_probs_pre):
                 hno = r["hno"]
                 is_deb = profile_map[hno]["sample_count"] == 0
-                mkt_offset = max(-0.35, min(0.45, -0.30 * math.log(max(0.01, mp / avg_mp))))
                 phys_clamped = max(med_base - 0.65, min(med_base + 0.85, base_adj_map[hno]))
-                w_phys = 0.40 if is_deb else 0.78
-                base_adj_map[hno] = round(
-                    max(20.6, min(26.4, w_phys * phys_clamped + (1.0 - w_phys) * (med_base + mkt_offset))),
-                    3,
-                )
+                if is_deb:
+                    mkt_offset = max(-0.35, min(0.45, -0.30 * math.log(max(0.01, mp / avg_mp))))
+                    base_adj_map[hno] = round(
+                        max(20.6, min(26.4, 0.40 * phys_clamped + 0.60 * (med_base + mkt_offset))),
+                        3,
+                    )
+                else:
+                    base_adj_map[hno] = round(max(20.6, min(26.4, phys_clamped)), 3)
         else:
             for hno in list(base_adj_map.keys()):
                 base_adj_map[hno] = round(max(med_base - 0.65, min(med_base + 0.85, base_adj_map[hno])), 3)
@@ -1886,27 +1973,28 @@ def analyze_race_quant(
             tactic = f"{d}檔{tac_note}".replace("||", " ").replace(":", "").strip()[:22]
         highlights = list(pm["highlights"])
         risks = list(pm["risks"])
-        adj = pm["adj"]
+        bias_adj = 0.0
 
         # 場中覆盤偏移平滑加權（依直路預期實際疊數 lane_fin 判定；設上限防止單邊封殺強勢外檔）
         if bias_state["active"]:
             w_mult = 0.08 if bias_state["confidence"] == "🔴" else 0.05
-            if bias_state["favor_outer"] and lane_fin >= 2.8:
-                adj -= w_mult
-                highlights.append(f"預期直路移出{round(lane_fin, 1)}疊契合{bias_state['confidence']}跑線")
-            elif bias_state["favor_inside"] and lane_fin <= 2.2:
-                adj -= w_mult * 0.8
-            elif (
-                bias_state["favor_inside"]
-                and d >= 8
-                and (mc_h["mc_top2_pct"] >= 22.0 or r["is_steamer"])
-            ):
-                adj -= 0.04
-                highlights.append("高MC/落飛外檔豁免覆盤封殺")
+            if not is_st_1000:
+                if bias_state["favor_outer"] and lane_fin >= 2.8:
+                    bias_adj -= w_mult
+                    highlights.append(f"預期直路移出{round(lane_fin, 1)}疊契合{bias_state['confidence']}跑線")
+                elif bias_state["favor_inside"] and lane_fin <= 2.2:
+                    bias_adj -= w_mult * 0.8
+                elif (
+                    bias_state["favor_inside"]
+                    and d >= 8
+                    and (mc_h["mc_top2_pct"] >= 22.0 or r["is_steamer"])
+                ):
+                    bias_adj -= 0.04
+                    highlights.append("高MC/落飛外檔豁免覆盤封殺")
             if bias_state["favor_front"] and st_name in ("領放", "跟前"):
-                adj -= w_mult * 0.7
+                bias_adj -= w_mult * 0.7
             elif bias_state["favor_closer"] and st_name in ("居中", "後追"):
-                adj -= w_mult * 0.7
+                bias_adj -= w_mult * 0.7
 
         extra_dist_m, lane_tax = compute_extra_distance_tax(
             lane_400, lane_fin, has_cover, geom, dist, going, bias_state, d
@@ -1920,7 +2008,7 @@ def analyze_race_quant(
         if mc_h["clean_trip_pct"] >= 72.0 and prof_stats["raw_avg_last400"] <= (std_400 + 0.15):
             highlights.append(f"走位順暢望空({mc_h['clean_trip_pct']:.0f}%)")
 
-        adj_last400 = round(max(20.6, min(26.4, prof_stats["base_last400"] + adj)), 2)
+        adj_last400 = round(max(20.6, min(26.4, base_adj_map[hno] + bias_adj)), 2)
         t_total = round((pos_400m * 0.095) + adj_last400 + lane_tax + traffic_delay, 3)
 
         trip_sim = {
@@ -1985,6 +2073,7 @@ def analyze_race_quant(
     p_sum = sum(phys_probs) or 1.0
     phys_probs = [v / p_sum for v in phys_probs]
 
+    # 單次市場融合（無雙重收斂）：有往績馬的 phys_probs 為純物理結果，僅於此處與去水市場勝率融合
     has_market = sum(1 for x in quant_runners if x["win_odds"]) >= max(3, len(quant_runners) // 2)
     if has_market:
         mkt_raw = [1.0 / max(1.20, x["win_odds"] or 45.0) for x in quant_runners]
@@ -1997,9 +2086,9 @@ def analyze_race_quant(
             is_stm = quant_runners[idx_r]["is_steamer"]
             # 大冷門 (>32倍) 除非有落飛或 >=2 項硬核平反/降班亮點，否則限制純公式虛高權重
             if w_odds > 32.0 and not is_stm and n_hi < 2:
-                b_val = 0.28 * pp + 0.72 * mp
+                b_val = 0.30 * pp + 0.70 * mp
             else:
-                b_val = 0.48 * pp + 0.52 * mp
+                b_val = 0.55 * pp + 0.45 * mp
             blended.append(b_val)
     else:
         blended = phys_probs
@@ -2532,6 +2621,81 @@ def evaluate_pool_betting(
     }
 
 
+def _summarize_postmortem_surface(records: list[dict], include_conf_tag: bool = False) -> dict:
+    """統計單一場地（草地或泥地）之跑線與步速傾向；沙田 1000m 直路賽自動剔除於轉彎檔位統計之外。"""
+    n_all = len(records)
+    turn_records = [rec for rec in records if not rec["is_st1000"]]
+    n_turn = len(turn_records)
+    n_st1000 = n_all - n_turn
+
+    win_draws = [rec["w_draw"] for rec in turn_records]
+    top2_draws = [d for rec in turn_records for d in rec["t2_draws"]]
+    outer_top2_races = sum(1 for rec in turn_records if any(d >= 8 for d in rec["t2_draws"]))
+    inside_top2_races = sum(1 for rec in turn_records if all(d <= 4 for d in rec["t2_draws"]))
+    front_win_cnt = sum(1 for rec in records if rec["w_early"] <= 3)
+    closer_win_cnt = sum(1 for rec in records if rec["w_early"] >= 6)
+
+    avg_win_draw = round(sum(win_draws) / n_turn, 2) if n_turn else None
+    avg_top2_draw = round(sum(top2_draws) / max(1, len(top2_draws)), 2) if n_turn else None
+    excl_note = f"，已剔除{n_st1000}場1000m直路" if n_st1000 > 0 else ""
+
+    if n_turn < 2:
+        conf = "⚪"
+        direction = "neutral"
+        if n_st1000 > 0:
+            golden_lane = f"直路1000m不納入轉彎檔位偏移（轉彎樣本{n_turn}場，維持均衡觀察）"
+        else:
+            golden_lane = f"樣本不足（僅完成{n_turn}場，維持均衡觀察）"
+    elif n_turn >= 3 and (avg_win_draw >= 6.5 or outer_top2_races >= math.ceil(n_turn * 0.75)):
+        conf = "🔴"
+        direction = "outer"
+        golden_lane = f"中外疊望空衝刺帶（頭{n_turn}場轉彎冠軍平均{avg_win_draw}檔，{outer_top2_races}/{n_turn}場連贏含8檔或以外{excl_note}）"
+    elif n_turn >= 2 and (avg_win_draw >= 6.2 or outer_top2_races == n_turn):
+        conf = "🟡"
+        direction = "outer"
+        golden_lane = f"初步外移至中外疊2-4疊（頭{n_turn}場轉彎冠軍平均{avg_win_draw}檔{excl_note}）"
+    elif n_turn >= 3 and (avg_win_draw <= 3.6 and inside_top2_races >= math.ceil(n_turn * 0.66)):
+        conf = "🔴"
+        direction = "inside"
+        golden_lane = f"貼欄1-2疊黃金省位帶（頭{n_turn}場轉彎冠軍平均{avg_win_draw}檔，內檔主導{excl_note}）"
+    elif n_turn >= 2 and avg_win_draw <= 3.8:
+        conf = "🟡"
+        direction = "inside"
+        golden_lane = f"初步偏利內欄1-2疊省位（頭{n_turn}場轉彎冠軍平均{avg_win_draw}檔{excl_note}）"
+    else:
+        conf = "⚪"
+        direction = "neutral"
+        golden_lane = f"跑道發揮均衡（已完成{n_turn}場轉彎冠軍平均{avg_win_draw}檔、連贏平均{avg_top2_draw}檔{excl_note}）"
+
+    if include_conf_tag:
+        golden_lane = f"{conf}{golden_lane}"
+
+    if n_all == 0:
+        pace_tendency = "樣本不足（0場）"
+    elif front_win_cnt >= math.ceil(n_all * 0.7):
+        pace_tendency = f"偏利前領/跟前（{front_win_cnt}/{n_all}場頭馬早段守前3位）"
+    elif closer_win_cnt >= math.ceil(n_all * 0.6):
+        pace_tendency = f"利有遮擋中後追衝刺（{closer_win_cnt}/{n_all}場頭馬留居6位或以後反勝）"
+    else:
+        pace_tendency = f"步速公平視臨場快慢（前領贏{front_win_cnt}場／居中後追贏{n_all - front_win_cnt}場）"
+
+    return {
+        "n_all": n_all,
+        "n_turn": n_turn,
+        "n_st1000": n_st1000,
+        "avg_win_draw": avg_win_draw,
+        "avg_top2_draw": avg_top2_draw,
+        "outer_top2_races": outer_top2_races,
+        "inside_top2_races": inside_top2_races,
+        "front_win_cnt": front_win_cnt,
+        "closer_win_cnt": closer_win_cnt,
+        "conf": conf,
+        "direction": direction,
+        "golden_lane": golden_lane,
+        "pace_tendency": pace_tendency,
+    }
+
+
 def analyze_inday_postmortem_quant(
     target_date: str,
     today_cards: list[dict],
@@ -2539,7 +2703,7 @@ def analyze_inday_postmortem_quant(
     std_lookup: dict[tuple[str, int, str], dict],
     weather_row: dict,
 ) -> dict | None:
-    """統計同賽日已完場次之真實檔位、走位與分段表現，客觀輸出場中滾動覆盤（⚪/🟡/🔴）8 欄預備資料。"""
+    """統計同賽日已完場次之真實檔位、走位與分段表現（草地／泥地獨立，剔除 1000m 直路賽檔位污染），輸出場中滾動覆盤 8 欄預備資料。"""
     target_ymd = target_date.replace("/", "-")
     day_runs = [
         r for r in all_runs
@@ -2564,34 +2728,40 @@ def analyze_inday_postmortem_quant(
     if len(done_rnos) < 2:
         return None
 
-    win_draws = []
-    top2_draws = []
-    outer_top2_races = 0
-    inside_top2_races = 0
-    front_win_cnt = 0
-    closer_win_cnt = 0
+    turf_records: list[dict] = []
+    awt_records: list[dict] = []
     race_summaries = []
 
     for rno in done_rnos:
         items = sorted(races_done[rno], key=lambda x: x["_plc"])
+        c0 = items[0]["_card"]
+        r_course = str(c0.get("馬場欄位", ""))
+        r_dist = safe_int(c0.get("途程"), 0) or 0
+        r_is_awt = is_awt_track(r_course)
+        r_is_hv = is_hv_track(r_course)
+        r_is_st1000 = (not r_is_awt) and (not r_is_hv) and (r_dist == 1000)
+
         top3 = items[:3]
         w = top3[0]
         w_draw = safe_int(w.get("檔位") or w["_card"].get("實質檔位"), 6) or 6
-        win_draws.append(w_draw)
-
         t2_draws = [safe_int(x.get("檔位") or x["_card"].get("實質檔位"), 6) or 6 for x in items[:2]]
-        top2_draws.extend(t2_draws)
-        if any(d >= 8 for d in t2_draws):
-            outer_top2_races += 1
-        if all(d <= 4 for d in t2_draws):
-            inside_top2_races += 1
-
         pos_toks = [int(x) for x in re.findall(r"\b(\d{1,2})\b", str(w.get("沿途走位", "")))]
         w_early = pos_toks[0] if pos_toks else 5
-        if w_early <= 3:
-            front_win_cnt += 1
-        elif w_early >= 6:
-            closer_win_cnt += 1
+
+        rec = {
+            "rno": rno,
+            "course": r_course,
+            "dist": r_dist,
+            "is_awt": r_is_awt,
+            "is_st1000": r_is_st1000,
+            "w_draw": w_draw,
+            "t2_draws": t2_draws,
+            "w_early": w_early,
+        }
+        if r_is_awt:
+            awt_records.append(rec)
+        else:
+            turf_records.append(rec)
 
         t3_txt = "・".join(
             f"{x['_card'].get('馬號', '')}{x.get('馬名', '')}({x.get('檔位') or x['_card'].get('實質檔位')}檔/走{x.get('沿途走位', '-')})"
@@ -2599,52 +2769,63 @@ def analyze_inday_postmortem_quant(
         )
         race_summaries.append(f"R{rno}: {t3_txt}")
 
-    n_done = len(done_rnos)
-    avg_win_draw = round(sum(win_draws) / n_done, 2)
-    avg_top2_draw = round(sum(top2_draws) / max(1, len(top2_draws)), 2)
+    turf_stats = _summarize_postmortem_surface(turf_records, include_conf_tag=False)
+    is_mixed = bool(turf_records and awt_records)
+    awt_stats = _summarize_postmortem_surface(awt_records, include_conf_tag=is_mixed)
 
-    # 判定橫向跑線與三級置信度
-    if n_done >= 3 and (avg_win_draw >= 6.5 or outer_top2_races >= math.ceil(n_done * 0.75)):
-        conf = "🔴"
-        golden_lane = f"中外疊望空衝刺帶（頭{n_done}場冠軍平均{avg_win_draw}檔，{outer_top2_races}/{n_done}場連贏含8檔或以外）"
-    elif n_done >= 2 and (avg_win_draw >= 6.2 or outer_top2_races == n_done):
-        conf = "🟡"
-        golden_lane = f"初步外移至中外疊2-4疊（頭{n_done}場冠軍平均{avg_win_draw}檔）"
-    elif n_done >= 3 and (avg_win_draw <= 3.6 and inside_top2_races >= math.ceil(n_done * 0.66)):
-        conf = "🔴"
-        golden_lane = f"貼欄1-2疊黃金省位帶（頭{n_done}場冠軍平均{avg_win_draw}檔，內檔主導）"
-    elif n_done >= 2 and avg_win_draw <= 3.8:
-        conf = "🟡"
-        golden_lane = f"初步偏利內欄1-2疊省位（頭{n_done}場冠軍平均{avg_win_draw}檔）"
-    else:
-        conf = "⚪"
-        golden_lane = f"跑道發揮均衡（已完成{n_done}場冠軍平均{avg_win_draw}檔、連贏平均{avg_top2_draw}檔）"
+    turf_g = str((weather_row or {}).get("草地掛牌", "好地") or "好地")
+    awt_g = str((weather_row or {}).get("泥地掛牌", "好地") or "好地")
+    wind_sample = str((weather_row or {}).get("直路風向風速", "--") or "--")
 
-    if front_win_cnt >= math.ceil(n_done * 0.7):
-        pace_tendency = f"偏利前領/跟前（{front_win_cnt}/{n_done}場頭馬早段守前3位）"
-    elif closer_win_cnt >= math.ceil(n_done * 0.6):
-        pace_tendency = f"利有遮擋中後追衝刺（{closer_win_cnt}/{n_done}場頭馬留居6位或以後反勝）"
+    if is_mixed:
+        primary = turf_stats
+        course_sample = turf_records[0]["course"] or str(today_cards[0].get("馬場欄位", "ST"))
+        going_sample = f"草:{turf_g}｜泥:{awt_g}"
+        awt_gl_seg = (
+            awt_stats["golden_lane"]
+            if awt_stats["n_turn"] >= 2
+            else f"⚪泥地獨立(已完{awt_stats['n_all']}場樣本不足)"
+        )
+        golden_lane = f"草地:{turf_stats['golden_lane']}｜泥地:{awt_gl_seg}"
+        pace_tendency = (
+            f"草地:{turf_stats['pace_tendency']}｜泥地:{awt_stats['pace_tendency']}"
+            if awt_stats["n_all"] >= 2
+            else f"草地:{turf_stats['pace_tendency']}"
+        )
+    elif awt_records:
+        primary = awt_stats
+        course_sample = awt_records[0]["course"] or str(today_cards[0].get("馬場欄位", "ST"))
+        going_sample = awt_g
+        golden_lane = awt_stats["golden_lane"]
+        pace_tendency = awt_stats["pace_tendency"]
     else:
-        pace_tendency = f"步速公平視臨場快慢（前領贏{front_win_cnt}場／居中後追贏{n_done - front_win_cnt}場）"
+        primary = turf_stats
+        course_sample = turf_records[0]["course"] if turf_records else str(today_cards[0].get("馬場欄位", "ST"))
+        going_sample = turf_g
+        golden_lane = turf_stats["golden_lane"]
+        pace_tendency = turf_stats["pace_tendency"]
+
+    conf = primary["conf"]
+    direction = primary["direction"]
 
     max_card_r = max((safe_int(c.get("場次"), 1) or 1 for c in today_cards), default=10)
     last_done = done_rnos[-1]
     scope_label = f"R1-R{last_done}" if last_done < max_card_r else f"全日R1-R{last_done}總結"
     apply_from = f"適用 R{last_done + 1}-R{max_card_r}" if last_done < max_card_r else "全日完場歸檔"
 
-    course_sample = str(today_cards[0].get("馬場欄位", "ST"))
-    going_sample = str((weather_row or {}).get("草地掛牌", "好地") or "好地")
-    wind_sample = str((weather_row or {}).get("直路風向風速", "--") or "--")
+    if conf == "🔴" and direction == "inside":
+        ov_core = "啟動劇本3實測覆蓋：強化內欄省位帶權重（保留高MC/落飛外檔豁免）"
+    elif conf == "🔴":
+        ov_core = "啟動劇本3實測覆蓋：大幅鬆綁外檔扣分並調升中外疊跑線契合馬權重"
+    elif conf == "🟡" and direction == "inside":
+        ov_core = "初步偏利內欄省位帶，微調貼欄受惠馬權重"
+    elif conf == "🟡":
+        ov_core = "鬆綁紙面檔位先驗，擴大中外疊受惠跑線候選馬權重"
+    else:
+        ov_core = "維持幾何先驗持續觀察"
 
-    override_txt = (
-        f"【置信度：{conf}】｜【{apply_from}】｜"
-        + (
-            "啟動劇本3實測覆蓋：大幅鬆綁外檔扣分並調升跑線契合馬權重"
-            if conf == "🔴"
-            else ("鬆綁紙面檔位先驗，擴大受惠跑線候選馬權重" if conf == "🟡" else "維持幾何先驗持續觀察")
-        )
-        + f"｜風向:{wind_sample}"
-    )
+    mixed_note = "｜泥地獨立不套用草地偏移" if is_mixed else ""
+    override_txt = f"【置信度：{conf}】｜【{apply_from}】｜{ov_core}{mixed_note}｜風向:{wind_sample}"
 
     return {
         "race_date": target_date,
@@ -2659,6 +2840,8 @@ def analyze_inday_postmortem_quant(
         "override_txt": override_txt,
         "bet_review": f"已核實 {scope_label} 官方賽果（{'；'.join(race_summaries[:4])}）",
         "race_summaries": race_summaries,
+        "turf_stats": turf_stats,
+        "awt_stats": awt_stats,
         "sheet_row_8col": [
             target_date,
             scope_label,

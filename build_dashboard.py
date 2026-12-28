@@ -13,6 +13,7 @@ from hkjc_quant import (
     analyze_race_quant,
     compute_empirical_standards,
     compute_weight_metrics,
+    filter_records_before_date,
     infer_tactical_overrides_from_ai_row,
     is_awt_track,
     is_hv_track,
@@ -436,18 +437,18 @@ def main():
     post_rows = [r for r in all_sheets["賽後覆盤與跑道狀態"] if norm_date(r.get("賽日")) == target_date]
 
     runs_by_hid = {}
-    for r in all_runs:
+    for r in filter_records_before_date(all_runs, target_date, ("日期",)):
         hid = r.get("horse_id", "")
         if hid:
             runs_by_hid.setdefault(hid, []).append(r)
 
     trials_by_hid = {}
-    for t in all_trials:
+    for t in filter_records_before_date(all_trials, target_date, ("試閘日期", "日期")):
         hid = t.get("horse_id", "")
         if hid:
             trials_by_hid.setdefault(hid, []).append(t)
 
-    std_lookup = compute_empirical_standards(std_rows, all_runs)
+    std_lookup = compute_empirical_standards(std_rows, all_runs, before_date=target_date)
 
     latest_odds_by_race = {}
     latest_odds_time = ""

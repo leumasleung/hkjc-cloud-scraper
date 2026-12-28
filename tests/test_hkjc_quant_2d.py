@@ -28,14 +28,17 @@ except ModuleNotFoundError:
 
 from cloud_ai_analyst import assemble_18col_row, build_race_dossier_dict, extract_tactical_feedback
 from hkjc_quant import (
+    analyze_inday_postmortem_quant,
     analyze_race_quant,
     build_2d_positional_grid,
     compute_empirical_standards,
     compute_extra_distance_tax,
     compute_last400_profile,
     evaluate_pool_betting,
+    filter_records_before_date,
     infer_tactical_overrides_from_ai_row,
     normalize_tactical_overrides,
+    parse_inday_bias_state,
     parse_rail_geometry,
     solve_straight_traffic,
 )
@@ -354,8 +357,7 @@ class TestHkjcQuant2D(unittest.TestCase):
         inferred = infer_tactical_overrides_from_ai_row(a_row, r_cards)
         self.assertIsNotNone(inferred)
         self.assertEqual(inferred["pace_override"], "FAST")
-        lanes = {x["no"]: x["pref_lane"] for x in inferred["tactical_overrides"]}
-        self.assertEqual(lanes, {6: 1, 9: 3})
+        self.assertEqual(inferred["tactical_overrides"], [])
 
     def test_mc_calibration_and_lone_speed_bonus(self):
         # 單騎領放局：1號領放，其餘7匹全數居中/後追
@@ -503,7 +505,10 @@ class TestHkjcQuant2D(unittest.TestCase):
         res = analyze_race_quant(11, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
         fav = next(x for x in res["ranked_runners"] if x["hno"] == "1")
         deb = next(x for x in res["ranked_runners"] if x["hno"] == "8")
-        self.assertGreater(fav["trip_sim"]["mc_win_pct"], deb["trip_sim"]["mc_win_pct"])
+        # _build_fixture_field 中 #1 原末400最慢(24.30s)，取消有往績馬雙重市場收斂後，純物理 MC 仍壓制 #8(<15%)，
+        # 而單次市場融合後最終勝率 ai_win_prob 由 1.4x 實戰大熱壓倒性領先 35.0x 初出冷馬
+        self.assertGreater(fav["ai_win_prob"], deb["ai_win_prob"])
+        self.assertLess(deb["ai_win_prob"], 10.0)
         self.assertLess(deb["trip_sim"]["mc_win_pct"], 15.0)
         self.assertNotIn("8號", res["pool_eval"]["bet_combo"])
 
@@ -761,6 +766,299 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertFalse(any("落飛" in hl for hl in h3["highlights"]))
         self.assertLess(h1["adj_last400"], h2["adj_last400"])
         self.assertLess(h2["adj_last400"], h3["adj_last400"])
+
+    def test_flagship_inferred_overrides_do_not_lock_sha_tin_wide_trip(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        for c in r_cards:
+            c["馬場欄位"] = 'ST (草地"A"賽道)'
+            c["途程"] = "1400"
+            c["班次"] = "第三班"
+        r_cards[1]["原排檔"] = "10"
+        r_cards[1]["實質檔位"] = "10"
+        for rr in runs_by_hid[r_cards[0]["horse_id"]]:
+            rr["沿途走位"] = "1 1 1 2"
+        for rr in runs_by_hid[r_cards[2]["horse_id"]]:
+            rr["沿途走位"] = "2 2 2 1"
+        for rr in runs_by_hid[r_cards[6]["horse_id"]]:
+            rr["沿途走位"] = "2 3 3 2"
+        for rr in runs_by_hid[r_cards[1]["horse_id"]]:
+            rr["沿途走位"] = "3 3 2 2"
+
+        # 模擬舊版已寫入 Google Sheets R 欄的旗艦鎖定列（#2 曾被記成 lane_400=3.0）
+        a_row = {
+            "步速預判標籤": "正常步速",
+            "判定標籤": "🟢 建議出擊 (Gemini旗艦)",
+            "觸發劇本": "劇本2 【Gemini旗艦鎖定】",
+            "最後400米走位推演": "1:0.0:1.0:1.2:23.5:1:0.0:貼欄 || 2:1.5:3.0:3.2:23.2:2:0.5:外疊",
+        }
+        inferred = infer_tactical_overrides_from_ai_row(a_row, r_cards)
+        self.assertIsNotNone(inferred)
+        self.assertEqual(inferred["tactical_overrides"], [])
+        res = analyze_race_quant(
+            11, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26",
+            tactical_overrides=inferred,
+        )
+        h2 = next(x for x in res["ranked_runners"] if x["hno"] == "2")
+        self.assertLess(h2["trip_sim"]["wide_trip_pct"], 65.0)
+
+    def test_parse_inday_bias_state_neutral_pace_and_inside_red_accuracy(self):
+        # 1) 步速公平括號內含「前領」與「後追」兩詞時，不可誤判為利前領或利後追
+        for conf_tag in ("⚪", "🔴"):
+            row_neutral = {
+                "賽日": "2026/12/26",
+                "場次": "全日R1-R11總結",
+                "馬場/移欄": 'ST (草地"A"賽道)',
+                "實測黃金跑線": "跑道發揮均衡（已完成11場轉彎冠軍平均5.2檔）",
+                "實測步速傾向": "步速公平視臨場快慢（前領贏4場／居中後追贏7場）",
+                "劇本3覆蓋": f"【置信度：{conf_tag}】｜維持觀察",
+            }
+            st = parse_inday_bias_state([row_neutral], "2026/12/26", 99)
+            self.assertFalse(st["favor_front"])
+            self.assertFalse(st["favor_closer"])
+            self.assertFalse(st["favor_outer"])
+            self.assertFalse(st["favor_inside"])
+
+        # 2) 明確偏利中後追
+        row_closer = {
+            "賽日": "2026/12/26",
+            "場次": "R1-R5",
+            "馬場/移欄": 'ST (草地"A"賽道)',
+            "實測黃金跑線": "跑道發揮均衡（已完成5場轉彎冠軍平均5.0檔）",
+            "實測步速傾向": "利有遮擋中後追衝刺（7/11場頭馬留居6位或以後反勝）",
+            "劇本3覆蓋": "【置信度：🟡】｜鬆綁觀察",
+        }
+        st_c = parse_inday_bias_state([row_closer], "2026/12/26", 6)
+        self.assertFalse(st_c["favor_front"])
+        self.assertTrue(st_c["favor_closer"])
+
+        # 3) 內欄 🔴 覆盤（ov 內含「外檔豁免」字眼不可反轉成 favor_outer）
+        row_inside = {
+            "賽日": "2026/12/26",
+            "場次": "R1-R3",
+            "馬場/移欄": 'ST (草地"A"賽道)',
+            "實測黃金跑線": "貼欄1-2疊黃金省位帶（頭3場轉彎冠軍平均1.67檔，內檔主導）",
+            "實測步速傾向": "步速公平視臨場快慢（前領贏1場／居中後追贏2場）",
+            "劇本3覆蓋": "【置信度：🔴】｜強化內欄省位帶權重（保留高MC/落飛外檔豁免）",
+        }
+        st_in = parse_inday_bias_state([row_inside], "2026/12/26", 4, venue_type="ST_TURF")
+        self.assertTrue(st_in["active"])
+        self.assertTrue(st_in["favor_inside"])
+        self.assertFalse(st_in["favor_outer"])
+        self.assertFalse(st_in["favor_front"])
+        self.assertFalse(st_in["favor_closer"])
+
+    def test_mixed_track_postmortem_isolates_turf_awt_and_st1000(self):
+        target_date = "2026/12/26"
+        today_cards = []
+        all_runs = []
+
+        def _add_race(rno: int, course: str, dist: int, win_draw: int, runnerup_draw: int):
+            for hno in range(1, 5):
+                bno = f"T{rno:02d}{hno}"
+                draw = win_draw if hno == 1 else (runnerup_draw if hno == 2 else 5 + hno)
+                today_cards.append({
+                    "賽日": target_date,
+                    "場次": str(rno),
+                    "馬場欄位": course,
+                    "途程": str(dist),
+                    "烙號": bno,
+                    "馬號": str(hno),
+                    "實質檔位": str(draw),
+                })
+                all_runs.append({
+                    "日期": target_date,
+                    "烙號": bno,
+                    "馬名": f"馬{rno}_{hno}",
+                    "名次": f"{hno:02d}",
+                    "檔位": str(draw),
+                    "沿途走位": "5 5 4 1" if hno == 1 else f"{hno + 2} {hno + 2} {hno}",
+                })
+
+        # R1-R3 草地 1400m：內檔主導 (1, 2, 2)
+        _add_race(1, 'ST (草地"A"賽道)', 1400, 1, 2)
+        _add_race(2, 'ST (草地"A"賽道)', 1400, 2, 3)
+        _add_race(3, 'ST (草地"A"賽道)', 1400, 2, 1)
+        # R4 草地 1000m 直路：14檔贏（必須被剔除於轉彎統計之外）
+        _add_race(4, 'ST (草地"A"賽道)', 1000, 14, 12)
+        # R5-R6 全天候泥地 1200m：外檔佔優 (11, 12)
+        _add_race(5, "ST (全天候跑道)", 1200, 11, 9)
+        _add_race(6, "ST (全天候跑道)", 1200, 12, 10)
+
+        weather_row = {"草地掛牌": "好地", "泥地掛牌": "好地", "直路風向風速": "西南 風速10km/h"}
+        pm = analyze_inday_postmortem_quant(target_date, today_cards, all_runs, {}, weather_row)
+        self.assertIsNotNone(pm)
+        self.assertEqual(pm["turf_stats"]["direction"], "inside")
+        self.assertLessEqual(pm["turf_stats"]["avg_win_draw"], 2.0)
+        self.assertEqual(pm["turf_stats"]["n_st1000"], 1)
+        self.assertEqual(pm["awt_stats"]["direction"], "outer")
+
+        row_cols = pm["sheet_row_8col"]
+        pm_row_dict = {
+            "賽日": row_cols[0],
+            "場次": row_cols[1],
+            "馬場/移欄": row_cols[2],
+            "掛牌": row_cols[3],
+            "實測黃金跑線": row_cols[4],
+            "實測步速傾向": row_cols[5],
+            "劇本3覆蓋": row_cols[6],
+            "投注與失誤覆盤": row_cols[7],
+        }
+        st_turf = parse_inday_bias_state([pm_row_dict], target_date, 7, venue_type="ST_TURF")
+        self.assertTrue(st_turf["active"])
+        self.assertTrue(st_turf["favor_inside"])
+        self.assertFalse(st_turf["favor_outer"])
+
+        st_awt = parse_inday_bias_state([pm_row_dict], target_date, 7, venue_type="ST_AWT")
+        self.assertTrue(st_awt["active"])
+        self.assertTrue(st_awt["favor_outer"])
+        self.assertFalse(st_awt["favor_inside"])
+
+        # 純草地覆盤不可套用到泥地
+        turf_only_row = {
+            "賽日": target_date,
+            "場次": "R1-R3",
+            "馬場/移欄": 'ST (草地"A"賽道)',
+            "實測黃金跑線": "中外疊望空衝刺帶（頭3場轉彎冠軍平均8.0檔）",
+            "實測步速傾向": "偏利前領/跟前（3/3場頭馬早段守前3位）",
+            "劇本3覆蓋": "【置信度：🔴】｜啟動劇本3實測覆蓋：大幅鬆綁外檔扣分",
+        }
+        st_awt_blocked = parse_inday_bias_state([turf_only_row], target_date, 4, venue_type="ST_AWT")
+        self.assertFalse(st_awt_blocked["active"])
+        self.assertFalse(st_awt_blocked["favor_inside"])
+        self.assertFalse(st_awt_blocked["favor_outer"])
+
+    def test_date_leakage_guard_filters_same_day_and_future_runs_and_trials(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        hid1 = r_cards[0]["horse_id"]
+        runs_by_hid[hid1] = [
+            {
+                "horse_id": hid1, "日期": "2026/12/10", "場次": "200", "馬場跑道": '跑馬地草地"C+3"',
+                "途程": "1650", "班次": "第五班", "掛牌": "好", "名次": "04", "實際負磅": "128",
+                "沿途走位": "4 4 4 4", "完成時間": "1.40.80", "完賽秒數": "100.80",
+                "末400秒數": "23.80", "餘勢加速差": "0.35", "同場末400排名": "4",
+                "配備": "B", "競賽事件/備註": "無特別報告。",
+            },
+            {
+                "horse_id": hid1, "日期": "2026/12/26", "場次": "260", "馬場跑道": '跑馬地草地"C+3"',
+                "途程": "1650", "班次": "第五班", "掛牌": "好", "名次": "01", "實際負磅": "115",
+                "沿途走位": "1 1 1 1", "完成時間": "1.38.50", "完賽秒數": "98.50",
+                "末400秒數": "21.80", "餘勢加速差": "0.10", "同場末400排名": "1",
+                "配備": "B", "競賽事件/備註": "無特別報告。",
+            },
+            {
+                "horse_id": hid1, "日期": "2026/12/29", "場次": "270", "馬場跑道": '跑馬地草地"C+3"',
+                "途程": "1650", "班次": "第五班", "掛牌": "好", "名次": "01", "實際負磅": "116",
+                "沿途走位": "1 1 1 1", "完成時間": "1.38.40", "完賽秒數": "98.40",
+                "末400秒數": "21.70", "餘勢加速差": "0.10", "同場末400排名": "1",
+                "配備": "B", "競賽事件/備註": "無特別報告。",
+            },
+        ]
+        trials_by_hid[hid1] = [
+            {"horse_id": hid1, "試閘日期": "2026/12/01", "場地與跑道": "沙田草地"},
+            {"horse_id": hid1, "試閘日期": "2026/12/26", "場地與跑道": "沙田草地"},
+        ]
+        res = analyze_race_quant(
+            1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26"
+        )
+        h1 = next(x for x in res["ranked_runners"] if x["hno"] == "1")
+        self.assertEqual(h1["trip_sim"]["sample_count"], 1)
+        self.assertAlmostEqual(h1["trip_sim"]["avg_last400"], 23.80, places=2)
+        self.assertEqual(h1["wt"]["last_actual_weight"], 128)
+        self.assertEqual([t["試閘日期"] for t in h1["trials"]], ["2026/12/01"])
+
+        std_runs = [
+            {"日期": "2026/12/01", "名次": "01", "掛牌": "好", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "3", "完賽秒數": "82.10", "末400秒數": "22.80"},
+            {"日期": "2026/12/05", "名次": "01", "掛牌": "好", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "3", "完賽秒數": "82.20", "末400秒數": "22.90"},
+            {"日期": "2026/12/10", "名次": "02", "掛牌": "好", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "3", "完賽秒數": "82.30", "末400秒數": "23.00"},
+            # 當日與未來賽果（不應計入標準）
+            {"日期": "2026/12/26", "名次": "01", "掛牌": "好", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "3", "完賽秒數": "78.00", "末400秒數": "20.80"},
+            {"日期": "2026/12/29", "名次": "01", "掛牌": "好", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "3", "完賽秒數": "77.50", "末400秒數": "20.70"},
+        ]
+        self.assertEqual(len(filter_records_before_date(std_runs, "2026/12/26", ("日期",))), 3)
+        std_lookup = compute_empirical_standards([], std_runs, before_date="2026/12/26")
+        self.assertAlmostEqual(std_lookup[("ST_TURF", 1400, "第三班")]["std_sec"], 82.20, places=2)
+        self.assertAlmostEqual(std_lookup[("ST_TURF", 1400, "第三班")]["std_400"], 22.90, places=2)
+
+    def test_mc_incorporates_live_inday_track_bias(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        for c in r_cards:
+            c["馬場欄位"] = 'ST (草地"A"賽道)'
+            c["途程"] = "1400"
+            c["班次"] = "第三班"
+        # 設 #4 (8檔) 為後追馬，#1 (1檔) 為領放馬
+        for rr in runs_by_hid[r_cards[3]["horse_id"]]:
+            rr["沿途走位"] = "8 8 8 3"
+        for rr in runs_by_hid[r_cards[0]["horse_id"]]:
+            rr["沿途走位"] = "1 1 1 2"
+
+        base = analyze_race_quant(
+            5, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26"
+        )
+        pm_outer_closer = [{
+            "賽日": "2026/12/26",
+            "場次": "R1-R4",
+            "馬場/移欄": 'ST (草地"A"賽道)',
+            "實測黃金跑線": "中外疊望空衝刺帶（頭4場轉彎冠軍平均8.2檔）",
+            "實測步速傾向": "利有遮擋中後追衝刺（3/4場頭馬留居6位或以後反勝）",
+            "劇本3覆蓋": "【置信度：🔴】｜啟動劇本3實測覆蓋：大幅鬆綁外檔扣分並調升中外疊跑線契合馬權重",
+        }]
+        biased = analyze_race_quant(
+            5, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, pm_outer_closer, "2026/12/26"
+        )
+        base_h4 = next(x for x in base["ranked_runners"] if x["hno"] == "4")
+        bias_h4 = next(x for x in biased["ranked_runners"] if x["hno"] == "4")
+        self.assertGreater(
+            bias_h4["trip_sim"]["mc_win_pct"] + bias_h4["trip_sim"]["mc_top2_pct"],
+            base_h4["trip_sim"]["mc_win_pct"] + base_h4["trip_sim"]["mc_top2_pct"],
+        )
+
+    def test_debutant_adj_last400_aligned_between_mc_and_softmax_and_no_double_shrinkage(self):
+        # 1) 初出 35x 冷馬 #8 的 adj_last400 必須與 base_adj_map 市場先驗錨定一致（>= raced_med + 0.15）
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        runs_by_hid[r_cards[7]["horse_id"]] = []
+        r_cards[7]["騎師親試"] = "是"
+        trials_by_hid[r_cards[7]["horse_id"]] = [{"場地與跑道": "沙田草地"}, {"場地與跑道": "沙田草地"}]
+        odds_row["獨贏賠率(WIN)"] = "1:2.0 | 2:7.0 | 3:9.0 | 4:14.0 | 5:12.0 | 6:15.0 | 7:10.0 | 8:35.0"
+        res_deb = analyze_race_quant(
+            11, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26"
+        )
+        raced_l400s = sorted(x["adj_last400"] for x in res_deb["ranked_runners"] if x["trip_sim"]["sample_count"] > 0)
+        raced_med = raced_l400s[len(raced_l400s) // 2]
+        deb8 = next(x for x in res_deb["ranked_runners"] if x["hno"] == "8")
+        self.assertGreaterEqual(deb8["adj_last400"], raced_med + 0.15)
+
+        # 2) 兩匹基本面完全相同的有往績馬（#1 3.0x vs #2 25.0x），其純物理 adj_last400 必須一致（無雙重市場收斂）
+        r_cards2, horse_map2, runs_by_hid2, trials_by_hid2, weather_row2, odds_row2 = self._build_fixture_field()
+        for idx in (0, 1):
+            c = r_cards2[idx]
+            c["負磅"] = "125"
+            c["騎師"] = "潘頓"
+            c["騎師親試"] = "是"
+            c["原排檔"] = str(idx + 3)
+            c["實質檔位"] = str(idx + 3)
+            hid = c["horse_id"]
+            runs_by_hid2[hid] = [
+                {
+                    "horse_id": hid, "場次": "200", "馬場跑道": '沙田草地"A"', "途程": "1400",
+                    "班次": "第三班", "掛牌": "好", "名次": "04", "實際負磅": "125",
+                    "沿途走位": "5 5 5 4", "完成時間": "1.22.50", "完賽秒數": "82.50",
+                    "末400秒數": "23.20", "餘勢加速差": "0.40", "同場末400排名": "4",
+                    "配備": "B", "競賽事件/備註": "無特別報告。",
+                }
+            ]
+        for c in r_cards2:
+            c["馬場欄位"] = 'ST (草地"A"賽道)'
+            c["途程"] = "1400"
+            c["班次"] = "第三班"
+        odds_row2["獨贏賠率(WIN)"] = "1:3.0 | 2:25.0 | 3:6.0 | 4:8.0 | 5:10.0 | 6:12.0 | 7:14.0 | 8:20.0"
+        res_eq = analyze_race_quant(
+            11, r_cards2, horse_map2, runs_by_hid2, trials_by_hid2, {}, weather_row2, odds_row2, [], "2026/12/26"
+        )
+        eq1 = next(x for x in res_eq["ranked_runners"] if x["hno"] == "1")
+        eq2 = next(x for x in res_eq["ranked_runners"] if x["hno"] == "2")
+        self.assertAlmostEqual(eq1["adj_last400"], eq2["adj_last400"], places=2)
+        # 融合後 #1 (3.0x) 的最終勝率仍應顯著高於 #2 (25.0x)
+        self.assertGreater(eq1["ai_win_prob"], eq2["ai_win_prob"])
 
 
 if __name__ == "__main__":
