@@ -1551,64 +1551,46 @@ class TestHkjcQuant2D(unittest.TestCase):
         disp = Path("scripts/cloud_dispatch.py").read_text(encoding="utf-8")
         self.assertIn('"backtest"', disp)
 
-    def test_quant_opts_recency_b2_pool_v2_and_ablation_suite(self):
-        from hkjc_quant import analyze_race_quant, compute_last400_profile, evaluate_pool_betting
+    def test_v641_calibrated_defaults_and_ablation_suite(self):
+        from hkjc_quant import analyze_race_quant
         from scripts.backtest import ABLATION_PRESETS, format_ablation_table, run_ablation_suite
 
-        # 1) recency_decay=0.78 應令近仗快馬優於遠仗快馬，且不影響 None 預設
-        fast_recent_runs = [
-            {"日期": "2026/12/15", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好", "末400秒數": "22.10", "完賽秒數": "81.80", "同場末400排名": "1"},
-            {"日期": "2026/11/20", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好", "末400秒數": "22.30", "完賽秒數": "82.00", "同場末400排名": "2"},
-            {"日期": "2026/10/10", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好", "末400秒數": "23.20", "完賽秒數": "83.00", "同場末400排名": "8"},
-            {"日期": "2026/05/01", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好", "末400秒數": "23.40", "完賽秒數": "83.20", "同場末400排名": "9"},
-        ]
-        fast_old_runs = [
-            {"日期": "2026/12/15", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好", "末400秒數": "23.40", "完賽秒數": "83.20", "同場末400排名": "9"},
-            {"日期": "2026/11/20", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好", "末400秒數": "23.20", "完賽秒數": "83.00", "同場末400排名": "8"},
-            {"日期": "2026/10/10", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好", "末400秒數": "22.30", "完賽秒數": "82.00", "同場末400排名": "2"},
-            {"日期": "2026/05/01", "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好", "末400秒數": "22.10", "完賽秒數": "81.80", "同場末400排名": "1"},
-        ]
-        p_rec_new = compute_last400_profile(fast_recent_runs, [], {}, {}, {}, "ST_TURF", 1400, "第三班", 22.8, target_date="2026/12/26", recency_decay=0.78)
-        p_rec_old = compute_last400_profile(fast_old_runs, [], {}, {}, {}, "ST_TURF", 1400, "第三班", 22.8, target_date="2026/12/26", recency_decay=0.78)
-        self.assertLess(p_rec_new["base_last400"], p_rec_old["base_last400"])
-
-        # 2) quant_opts=None 與未傳參數完全一致；enable_b2_form 限幅 [-0.10, +0.10]
         r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+
+        # 1) quant_opts=None 與未傳參數完全一致；總勝率精確等於 100.0%
         base_a = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
         base_b = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26", quant_opts=None)
         self.assertEqual(base_a["q_col_str"], base_b["q_col_str"])
+        self.assertAlmostEqual(sum(x["ai_win_prob"] for x in base_a["ranked_runners"]), 100.0, places=1)
 
-        b2_cards = [dict(c) for c in r_cards]
-        b2_cards[0]["同騎戰績"] = "6(3-1-1-0-1)"
-        b2_cards[0]["同騎練戰績"] = "10(3-2-1-0-4)"
-        b2_cards[0]["同級別戰績"] = "5(2-1-1-0-1)"
-        b2_runs = {k: [dict(x) for x in v] for k, v in runs_by_hid.items()}
-        b2_runs[b2_cards[0]["horse_id"]][0]["日期"] = "2026/12/05"
-        b2_runs[b2_cards[0]["horse_id"]][0]["名次"] = "02"
-        b2_res = analyze_race_quant(1, b2_cards, horse_map, b2_runs, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26", quant_opts={"enable_b2_form": True})
-        h1_base = next(x for x in base_a["ranked_runners"] if x["hno"] == b2_cards[0]["馬號"])
-        h1_b2 = next(x for x in b2_res["ranked_runners"] if x["hno"] == b2_cards[0]["馬號"])
-        delta_l4 = round(h1_b2["adj_last400"] - h1_base["adj_last400"], 3)
-        self.assertLess(delta_l4, 0.0)
-        self.assertGreaterEqual(delta_l4, -0.101)
+        # 2) 新預設 (0.42 / 0.45) 應比舊 v6.4 (0.34 / 0.55) 顯著收斂極端熱門自信度
+        old_res = analyze_race_quant(
+            1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26",
+            quant_opts={"softmax_temp": 0.34, "phys_market_weight": 0.55},
+        )
+        new_explicit = analyze_race_quant(
+            1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26",
+            quant_opts={"softmax_temp": 0.42, "phys_market_weight": 0.45},
+        )
+        self.assertEqual(base_a["q_col_str"], new_explicit["q_col_str"])
+        self.assertLessEqual(
+            max(x["ai_win_prob"] for x in base_a["ranked_runners"]),
+            max(x["ai_win_prob"] for x in old_res["ranked_runners"]),
+        )
 
-        # 3) pool_v2=True：#1-#2 Q 為 6.5x 時能納入 MICRO（不漏買強對）
-        mk_r = lambda hno, rank, prob, odds: {
-            "hno": str(hno), "ai_rank": rank, "ai_win_prob": prob, "win_odds": odds,
-            "is_steamer": False, "is_drifter": False, "highlights": ["H"], "card": {"馬名": f"馬{hno}"},
-            "pos_400m": 2.0, "trip_sim": {"boxed_in_pct": 10.0, "mc_top2_pct": 30.0, "clean_trip_pct": 70.0},
-        }
-        t3 = [mk_r(1, 1, 19.0, 4.5), mk_r(2, 2, 15.0, 5.2), mk_r(3, 3, 10.0, 8.5)]
-        qin_m = {"1-2": 6.5, "1-3": 14.0, "2-3": 19.0}
-        qpl_m = {"1-2": 2.8, "1-3": 5.0, "2-3": 6.2}
-        pv_old = evaluate_pool_betting(t3, t3, qin_m, qpl_m, 0, {"confidence": "⚪"}, mc_data={"mc_qin_probs": {"1-2": 0.14, "1-3": 0.07, "2-3": 0.05}, "summary": {}}, race_class="第三班", venue_type="ST_TURF")
-        pv_new = evaluate_pool_betting(t3, t3, qin_m, qpl_m, 0, {"confidence": "⚪"}, mc_data={"mc_qin_probs": {"1-2": 0.14, "1-3": 0.07, "2-3": 0.05}, "summary": {}}, race_class="第三班", venue_type="ST_TURF", quant_opts={"pool_v2": True})
-        self.assertEqual(pv_old["status"], "MICRO")
-        self.assertEqual(pv_new["status"], "MICRO")
-        self.assertNotIn("1號馬1 - 2號馬2", pv_old["bet_combo"])
-        self.assertIn("1號馬1 - 2號馬2", pv_new["bet_combo"])
+        # 3) bias_scale_map={"ST_TURF": 0.0} 生效（應與無場中覆盤結果完全一致）
+        pm_rows = [{
+            "賽日": "2026/12/26", "場次": "R1-R2", "馬場/移欄": 'ST (草地"A"賽道)', "掛牌": "好",
+            "實測黃金跑線": "🔴內疊偏利", "實測步速傾向": "🔴利前置", "劇本3覆蓋": "覆蓋", "投注與失誤覆盤": "內疊占優",
+        }]
+        no_bias_res = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        zero_scale_res = analyze_race_quant(
+            1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, pm_rows, "2026/12/26",
+            quant_opts={"bias_scale_map": {"ST_TURF": 0.0}},
+        )
+        self.assertEqual(no_bias_res["q_col_str"], zero_scale_res["q_col_str"])
 
-        # 4) run_ablation_suite 正常跑完 12 組並輸出對照表
+        # 4) run_ablation_suite 正常跑完 4 組回歸對照並輸出表格
         card_rows = []
         all_runs = []
         for idx, c in enumerate(r_cards):
@@ -1637,9 +1619,11 @@ class TestHkjcQuant2D(unittest.TestCase):
         }
         ab_res = run_ablation_suite(sheets, dates=["2026/12/26"])
         self.assertEqual(len(ab_res), len(ABLATION_PRESETS))
+        self.assertEqual(len(ab_res), 4)
         tbl = format_ablation_table(ab_res)
+        self.assertIn("OLD_V64", tbl)
+        self.assertIn("NEW_DEFAULT", tbl)
         self.assertIn("ECE%", tbl)
-        self.assertIn("COMBO_AB_TEMP", tbl)
         self.assertIn("Brier 最佳 2 組", tbl)
 
 

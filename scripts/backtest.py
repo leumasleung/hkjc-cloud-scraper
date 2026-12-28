@@ -544,49 +544,10 @@ def format_backtest_report(report: dict, verbose: bool = False) -> str:
 
 
 ABLATION_PRESETS: list[tuple[str, bool, dict]] = [
-    ("BASE", True, {}),
-    ("NO_BIAS", False, {}),
-    ("A1a_TEMP", True, {"softmax_temp": 0.46, "prob_gamma": 0.90}),
-    ("A1b_BLEND", True, {"softmax_temp": 0.42, "phys_market_weight": 0.45}),
-    ("A1_POOL", True, {"pool_v2": True}),
-    ("A2a_ST_DAMP", True, {"bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.30, "ST_AWT": 0.40}}),
-    ("A2b_HV_ONLY", True, {"bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.0, "ST_AWT": 0.0}}),
-    ("B1_RECENCY", True, {"recency_decay": 0.78}),
-    ("B2_FORM", True, {"enable_b2_form": True}),
-    (
-        "COMBO_A",
-        True,
-        {
-            "softmax_temp": 0.46,
-            "prob_gamma": 0.90,
-            "pool_v2": True,
-            "bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.30, "ST_AWT": 0.40},
-        },
-    ),
-    (
-        "COMBO_AB_TEMP",
-        True,
-        {
-            "softmax_temp": 0.46,
-            "prob_gamma": 0.90,
-            "pool_v2": True,
-            "bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.30, "ST_AWT": 0.40},
-            "recency_decay": 0.78,
-            "enable_b2_form": True,
-        },
-    ),
-    (
-        "COMBO_AB_BLEND",
-        True,
-        {
-            "softmax_temp": 0.42,
-            "phys_market_weight": 0.45,
-            "pool_v2": True,
-            "bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.30, "ST_AWT": 0.40},
-            "recency_decay": 0.78,
-            "enable_b2_form": True,
-        },
-    ),
+    ("OLD_V64", True, {"softmax_temp": 0.34, "phys_market_weight": 0.55}),
+    ("NEW_DEFAULT", True, {}),
+    ("NEW_HV_ONLY", True, {"bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.0, "ST_AWT": 0.0}}),
+    ("NEW_NO_BIAS", False, {}),
 ]
 
 
@@ -614,14 +575,14 @@ def run_ablation_suite(
 def format_ablation_table(results: list[dict]) -> str:
     if not results:
         return "無消融實驗結果。"
-    base_rep = next((r["report"] for r in results if r["name"] == "BASE"), results[0]["report"])
+    base_rep = next((r["report"] for r in results if r["name"] == "OLD_V64"), results[0]["report"])
     bs = base_rep["summary"]
     base_brier = bs["brier_score"]
     base_ll = bs["log_loss"]
 
     lines = [
         "=" * 116,
-        f"🧪 HKJC v6.4 A+B 消融矩陣回測（賽日：{len(base_rep['dates'])}｜總場：{bs['total_races']}｜"
+        f"🧪 HKJC 核心校準回歸對照表（賽日：{len(base_rep['dates'])}｜總場：{bs['total_races']}｜"
         f"Market Brier={bs['market_brier_score']:.5f} / LL={bs['market_log_loss']:.5f}）",
         "=" * 116,
         f"{'Preset':<15} | {'T1%':>5} | {'T3W%':>5} | {'T3Q%':>5} | {'Brier (Δ)':>17} | {'LogLoss (Δ)':>17} | "
@@ -653,7 +614,7 @@ def format_ablation_table(results: list[dict]) -> str:
         for b in item["report"]["calibration"]:
             lines.append(f"    {b['bucket']:7s}: n={b['count']:3d} | 預測 {b['avg_pred_pct']:5.2f}% vs 實測 {b['actual_win_pct']:5.2f}%")
 
-    for target_name in ("A1_POOL", "COMBO_AB_TEMP"):
+    for target_name in ("NEW_DEFAULT", "NEW_HV_ONLY"):
         item = next((x for x in results if x["name"] == target_name), None)
         if not item:
             continue
@@ -679,7 +640,7 @@ def main() -> None:
     parser.add_argument("--dump-sheets", default="", help="從 Google Sheets 下載並另存離線 JSON 快照")
     parser.add_argument("--dates", default="", help="指定賽日（逗號分隔，如 2026/12/23,2026/12/26）")
     parser.add_argument("--no-inday-bias", action="store_true", help="停用逐場漸進式場中滾動覆盤")
-    parser.add_argument("--ablation", action="store_true", help="執行 12 組 A+B 消融矩陣回測")
+    parser.add_argument("--ablation", action="store_true", help="執行 4 組核心校準回歸對照回測")
     parser.add_argument("--verbose", action="store_true", help="輸出逐場明細")
     parser.add_argument("--json-out", default="", help="將回測報告輸出至 JSON 檔案")
     args = parser.parse_args()
