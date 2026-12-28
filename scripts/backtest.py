@@ -186,10 +186,13 @@ def evaluate_backtest_dataset(
 
     total_brier = 0.0
     total_logloss = 0.0
+    model_brier_on_mkt = 0.0
+    model_logloss_on_mkt = 0.0
     mkt_brier = 0.0
     mkt_logloss = 0.0
     total_runners_eval = 0
     mkt_runners_eval = 0
+    mkt_races_eval = 0
     overall = _new_bucket_stats()
     race_details: list[dict] = []
 
@@ -311,16 +314,19 @@ def evaluate_backtest_dataset(
             has_mkt_race = len(win_map) >= max(3, len(ranked) // 2)
             mkt_probs_map: dict[int, float] = {}
             if has_mkt_race:
-                raw_m = {int(x["hno"]): 1.0 / max(1.20, win_map.get(x["hno"]) or 45.0) for x in ranked}
+                raw_m = {int(x["hno"]): 1.0 / max(1.20, win_map.get(str(x["hno"])) or 45.0) for x in ranked}
                 sum_m = sum(raw_m.values()) or 1.0
                 mkt_probs_map = {h: v / sum_m for h, v in raw_m.items()}
+                mkt_races_eval += 1
 
             for x in ranked:
                 h_int = int(x["hno"])
                 p = max(eps, min(1.0 - eps, float(x["ai_win_prob"]) / 100.0))
                 y = 1.0 if h_int == win_hno else 0.0
-                total_brier += (p - y) ** 2
-                total_logloss += -(y * math.log(p) + (1.0 - y) * math.log(1.0 - p))
+                b_i = (p - y) ** 2
+                ll_i = -(y * math.log(p) + (1.0 - y) * math.log(1.0 - p))
+                total_brier += b_i
+                total_logloss += ll_i
                 total_runners_eval += 1
                 for lbl, lo, hi in CALIBRATION_BUCKETS:
                     if lo <= p < hi:
@@ -329,6 +335,8 @@ def evaluate_backtest_dataset(
                         cal_acc[lbl]["sum_actual"] += y
                         break
                 if has_mkt_race and h_int in mkt_probs_map:
+                    model_brier_on_mkt += b_i
+                    model_logloss_on_mkt += ll_i
                     mp = max(eps, min(1.0 - eps, mkt_probs_map[h_int]))
                     mkt_brier += (mp - y) ** 2
                     mkt_logloss += -(y * math.log(mp) + (1.0 - y) * math.log(1.0 - mp))
@@ -427,6 +435,9 @@ def evaluate_backtest_dataset(
     summary["total_runners"] = total_runners_eval
     summary["brier_score"] = round(total_brier / total_runners_eval, 5) if total_runners_eval else 0.0
     summary["log_loss"] = round(total_logloss / total_runners_eval, 5) if total_runners_eval else 0.0
+    summary["mkt_races"] = mkt_races_eval
+    summary["model_brier_on_mkt"] = round(model_brier_on_mkt / mkt_runners_eval, 5) if mkt_runners_eval else 0.0
+    summary["model_log_loss_on_mkt"] = round(model_logloss_on_mkt / mkt_runners_eval, 5) if mkt_runners_eval else 0.0
     summary["market_brier_score"] = round(mkt_brier / mkt_runners_eval, 5) if mkt_runners_eval else 0.0
     summary["market_log_loss"] = round(mkt_logloss / mkt_runners_eval, 5) if mkt_runners_eval else 0.0
 
@@ -462,8 +473,9 @@ def format_backtest_report(report: dict, verbose: bool = False) -> str:
         f"命中率：Top1贏馬 {s['top1_win']}/{s['total_races']} ({s['top1_win_pct']}%) | "
         f"Top3含頭馬 {s['top3_win_pct']}% | Top3中Q {s['top3_q_pct']}% | Top3中PQ {s['top3_pq_pct']}%",
         f"模擬ROI：總投入 {s['staked']}u | 總回報 {s['returned']}u | 淨利 {s['net']:+.2f}u ({s['roi_pct']:+.1f}%)",
-        f"校準度：Model Brier={s['brier_score']} / LogLoss={s['log_loss']} | "
-        f"Market Brier={s['market_brier_score']} / LogLoss={s['market_log_loss']}",
+        f"校準度：全場 Model Brier={s['brier_score']} / LogLoss={s['log_loss']} | "
+        f"有賠率({s.get('mkt_races', 0)}場) Model={s.get('model_brier_on_mkt', 0.0)} / {s.get('model_log_loss_on_mkt', 0.0)} "
+        f"vs Market={s['market_brier_score']} / {s['market_log_loss']}",
         "",
         "【三態分流表現】",
     ]
@@ -480,6 +492,24 @@ def format_backtest_report(report: dict, verbose: bool = False) -> str:
     lines.append("【場地分佈】")
     for k, st in report["surface_stats"].items():
         lines.append(f"  {k:8s}: {st['races']:2d}場 | Top1:{st['top1_win_pct']:5.1f}% | Top3中Q:{st['top3_q_pct']:5.1f}% | ROI:{st['roi_pct']:+.1f}%")
+
+    if report.get("class_stats"):
+        lines.append("")
+        lines.append("【班次分佈】")
+        for k, st in report["class_stats"].items():
+            lines.append(
+                f"  {k:8s}: {st['races']:2d}場 | Top1:{st['top1_win_pct']:5.1f}% | Top3中Q:{st['top3_q_pct']:5.1f}% | "
+                f"Top3中PQ:{st['top3_pq_pct']:5.1f}% | ROI:{st['roi_pct']:+.1f}%"
+            )
+
+    if report.get("by_date"):
+        lines.append("")
+        lines.append("【逐日統計】")
+        for k, st in report["by_date"].items():
+            lines.append(
+                f"  {k}: {st['races']:2d}場 | Top1:{st['top1_win_pct']:5.1f}% | Top3含頭:{st['top3_win_pct']:5.1f}% | "
+                f"Top3中Q:{st['top3_q_pct']:5.1f}% | 投入:{st['staked']}u 回報:{st['returned']}u ROI:{st['roi_pct']:+.1f}%"
+            )
 
     lines.append("")
     lines.append("【勝率校準區間 (Calibration)】")

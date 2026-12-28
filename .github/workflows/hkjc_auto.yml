@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       run_mode:
-        description: '執行模式 (weather_light=輕量純天氣+賠率 / weather=天氣+賠率+AI / ai_only=雲端AI分析 / import_gemini=寫入旗艦Gemini並鎖定 / prerace=賽前全庫同步 / postrace=賽後入庫+覆盤 / build_html=僅更新網頁 / full=全庫+AI)'
+        description: '執行模式 (weather_light=輕量純天氣+賠率 / weather=天氣+賠率+AI / ai_only=雲端AI分析 / import_gemini=寫入旗艦Gemini並鎖定 / prerace=賽前全庫同步 / postrace=賽後入庫+覆盤 / build_html=僅更新網頁 / backtest=無洩漏歷史回測基準線 / full=全庫+AI)'
         required: true
         default: 'weather_light'
         type: choice
@@ -33,6 +33,7 @@ on:
           - prerace
           - postrace
           - build_html
+          - backtest
       manual_gemini_json:
         description: '手機 Gemini App 回覆貼上區（選 import_gemini 模式時填入，自動寫回 Google Sheets 與網頁）'
         required: false
@@ -124,6 +125,9 @@ jobs:
           elif [ "${MODE}" = "build_html" ]; then
             NEED_BROWSER="false"
             RUN_AI="false"
+          elif [ "${MODE}" = "backtest" ]; then
+            NEED_BROWSER="false"
+            RUN_AI="false"
           elif [ "${MODE}" = "ai_only" ] || [ "${MODE}" = "import_gemini" ]; then
             NEED_BROWSER="false"
             RUN_AI="true"
@@ -186,15 +190,38 @@ jobs:
           fi
           python cloud_ai_analyst.py ${EXTRA_ARGS}
 
+      - name: 執行無洩漏歷史回測與校準 (scripts/backtest.py)
+        if: steps.resolve_mode.outputs.mode == 'backtest'
+        env:
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          RACE_DATE: ${{ github.event.inputs.race_date || '' }}
+        run: |
+          DATE_ARGS=""
+          if [ -n "${RACE_DATE}" ]; then
+            DATE_ARGS="--dates ${RACE_DATE}"
+          fi
+          echo "=== [1/2] 含場中滾動覆盤基準線 (use_inday_bias=True) ===" | tee /tmp/backtest_report.txt
+          python scripts/backtest.py --dump-sheets /tmp/sheets_dump.json --verbose ${DATE_ARGS} | tee -a /tmp/backtest_report.txt
+          echo "" | tee -a /tmp/backtest_report.txt
+          echo "=== [2/2] 無場中滾動覆盤對照組 (--no-inday-bias) ===" | tee -a /tmp/backtest_report.txt
+          python scripts/backtest.py --input /tmp/sheets_dump.json --no-inday-bias ${DATE_ARGS} | tee -a /tmp/backtest_report.txt
+          rm -f /tmp/sheets_dump.json
+          if [ -n "${GITHUB_STEP_SUMMARY}" ]; then
+            echo '```text' >> "${GITHUB_STEP_SUMMARY}"
+            cat /tmp/backtest_report.txt >> "${GITHUB_STEP_SUMMARY}"
+            echo '```' >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          rm -f /tmp/backtest_report.txt
+
       - name: 讀取 Google Sheets 產出最新 dashboard_data.json (build_dashboard.py)
-        if: steps.resolve_mode.outputs.mode != 'skip'
+        if: steps.resolve_mode.outputs.mode != 'skip' && steps.resolve_mode.outputs.mode != 'backtest'
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           RACE_DATE: ${{ github.event.inputs.race_date || '' }}
         run: python build_dashboard.py
 
       - name: 自動更新 dashboard_data.json 至 GitHub Pages
-        if: steps.resolve_mode.outputs.mode != 'skip'
+        if: steps.resolve_mode.outputs.mode != 'skip' && steps.resolve_mode.outputs.mode != 'backtest'
         run: |
           git config user.name "hkjc-bot"
           git config user.email "hkjc-bot@users.noreply.github.com"

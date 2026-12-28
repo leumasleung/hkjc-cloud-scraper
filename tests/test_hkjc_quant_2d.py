@@ -1489,6 +1489,68 @@ class TestHkjcQuant2D(unittest.TestCase):
         for token in ("renderOfficialResultBanner", "renderScratchedBanner", "official_result", "scratched_runners"):
             self.assertIn(token, html)
 
+    def test_backtest_market_odds_str_key_and_workflow_wiring(self):
+        from pathlib import Path
+        from scripts.backtest import evaluate_backtest_dataset, format_backtest_report
+
+        r_cards, horse_map, runs_by_hid, _, weather_row, _ = self._build_fixture_field()
+        card_rows = []
+        all_runs = []
+        for idx, c in enumerate(r_cards):
+            hno = int(c["馬號"])
+            card_rows.append(dict(c, 賽日="2026/12/26", 場次="1", 馬場欄位='ST (草地"A"賽道)', 途程="1400", 班次="第三班", 烙號=f"M1{idx:02d}"))
+            for rr in runs_by_hid[c["horse_id"]]:
+                all_runs.append(dict(rr, 日期="2026/12/10", 烙號=f"M1{idx:02d}", 馬名=c["馬名"]))
+            plc = 1 if hno == 3 else (2 if hno == 5 else hno + (1 if hno < 3 else 0))
+            if hno == 4:
+                plc = 4
+            all_runs.append({
+                "horse_id": c["horse_id"], "烙號": f"M1{idx:02d}", "馬名": c["馬名"],
+                "日期": "2026/12/26", "場次": "301", "名次": f"{min(plc, 8):02d}",
+                "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好",
+                "檔位": c["實質檔位"], "獨贏賠率": "2.0" if hno == 3 else "20.0",
+                "沿途走位": "2 2 1" if hno == 3 else "6 6 6", "完賽秒數": "82.00", "末400秒數": "22.40",
+            })
+
+        # 刻意設定 #3 獨贏 2.0 倍大熱贏出、其餘皆 20.0 倍；若仍誤用 int key，market_brier_score 會退化為 0.10938（均勻 1/8）
+        odds_fav = {
+            "odds_uid": "20261226_R1_LATEST",
+            "賽日": "2026/12/26",
+            "場次": "1",
+            "擷取時間(HKT)": "2026-12-26 12:30",
+            "獨贏賠率(WIN)": " | ".join(f"{h}:{'2.0' if h == 3 else '20.0'}" for h in range(1, 9)),
+            "連贏完整矩陣(QIN_ALL)": "3-5:6.5",
+            "位置Q完整矩陣(QPL_ALL)": "3-5:2.8",
+        }
+        sheets = {
+            "當日排位與晨操": card_rows,
+            "馬匹檔案": list(horse_map.values()),
+            "歷季賽績庫": all_runs,
+            "試閘明細庫": [],
+            "跑道標準與紀錄時間": [],
+            "天氣與跑道監測": [{**weather_row, "賽日": "2026/12/26", "擷取時間(HKT)": "2026-12-26 12:30"}],
+            "賠率走勢與彩池快照": [odds_fav],
+        }
+        rep = evaluate_backtest_dataset(sheets, dates=["2026/12/26"])
+        s = rep["summary"]
+        self.assertEqual(s["mkt_races"], 1)
+        self.assertEqual(s["model_brier_on_mkt"], s["brier_score"])
+        # 均勻分布 8 匹馬的 Brier 為 (0.875^2 + 7*0.125^2)/8 = 0.109375；大熱 2.0x 贏出應遠低於此值
+        self.assertLess(s["market_brier_score"], 0.06)
+
+        txt = format_backtest_report(rep)
+        self.assertIn("【班次分佈】", txt)
+        self.assertIn("【逐日統計】", txt)
+        self.assertIn("有賠率(1場)", txt)
+
+        yml = Path(".github/workflows/hkjc_auto.yml").read_text(encoding="utf-8")
+        self.assertIn("- backtest", yml)
+        self.assertIn("scripts/backtest.py --dump-sheets /tmp/sheets_dump.json", yml)
+        self.assertIn("steps.resolve_mode.outputs.mode != 'skip' && steps.resolve_mode.outputs.mode != 'backtest'", yml)
+
+        disp = Path("scripts/cloud_dispatch.py").read_text(encoding="utf-8")
+        self.assertIn('"backtest"', disp)
+
 
 if __name__ == "__main__":
     unittest.main()
