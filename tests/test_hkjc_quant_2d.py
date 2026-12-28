@@ -4,7 +4,7 @@ import types
 import unittest
 
 try:
-    from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks
+    from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks, resolve_dashboard_target_date
 except ModuleNotFoundError:
     _ga = types.ModuleType("google.auth")
     _go2 = types.ModuleType("google.oauth2")
@@ -24,7 +24,7 @@ except ModuleNotFoundError:
     sys.modules.setdefault("gspread", _gs)
     sys.modules.setdefault("gspread.utils", _gu)
     sys.modules.setdefault("requests", _req)
-    from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks
+    from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks, resolve_dashboard_target_date
 
 from cloud_ai_analyst import assemble_18col_row, build_race_dossier_dict, extract_tactical_feedback
 from hkjc_quant import (
@@ -1059,6 +1059,69 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertAlmostEqual(eq1["adj_last400"], eq2["adj_last400"], places=2)
         # 融合後 #1 (3.0x) 的最終勝率仍應顯著高於 #2 (25.0x)
         self.assertGreater(eq1["ai_win_prob"], eq2["ai_win_prob"])
+
+    def test_p2_openrouter_prompt_synced_and_hkt_defined_before_parse(self):
+        from pathlib import Path
+        import cloud_ai_analyst as caa
+
+        dt = caa._parse_hkt_dt("2026-12-26 12:30")
+        self.assertIsNotNone(dt)
+        self.assertEqual(dt.utcoffset().total_seconds(), 8 * 3600)
+
+        src = Path("cloud_ai_analyst.py").read_text(encoding="utf-8")
+        self.assertLess(src.index("HKT = timezone(timedelta(hours=8))"), src.index("def _parse_hkt_dt"))
+        self.assertIn("第五班賽事一律強制 PASS", src)
+        self.assertIn("逾 25 分鐘", src)
+        self.assertNotIn("逾 45 分鐘", src)
+
+    def test_p2_resolve_postrace_target_dates_handles_delayed_backfill(self):
+        import ast
+        import re as _re
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        from pathlib import Path
+
+        src = Path("scraper.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        fn_node = next(
+            n for n in tree.body
+            if isinstance(n, ast.FunctionDef) and n.name == "resolve_postrace_target_dates"
+        )
+        ns = {"re": _re, "datetime": _dt, "timedelta": _td}
+        exec(compile(ast.Module(body=[fn_node], type_ignores=[]), "scraper.py", "exec"), ns)
+        fn = ns["resolve_postrace_target_dates"]
+
+        hkt = _tz(_td(hours=8))
+        # 1) 顯式 RACE_DATE 優先
+        self.assertEqual(
+            fn({"2026/12/20": {"A": "1"}, "2026/12/26": {"B": "2"}}, "2026/12/26", _dt(2026, 12, 27, 10, 0, tzinfo=hkt), explicit_race_date="2026-12-20"),
+            ["2026/12/20"],
+        )
+        # 2) 常規昨日賽日
+        self.assertEqual(
+            fn({"2026/12/26": {"A": "1"}}, "2026/12/30", _dt(2026, 12, 27, 2, 0, tzinfo=hkt)),
+            ["2026/12/26"],
+        )
+        # 3) 延遲 3 天補跑（偵測賽日已跳到 2027/01/01）
+        horses = {"2026/12/26": {"A": "1"}, "2027/01/01": {"B": "2"}}
+        now_1229 = _dt(2026, 12, 29, 12, 0, tzinfo=hkt)
+        self.assertEqual(
+            fn(horses, "2027/01/01", now_1229, archived_run_counts={"2026/12/26": 5}),
+            ["2026/12/26"],
+        )
+        self.assertEqual(
+            fn(horses, "2027/01/01", now_1229, archived_run_counts={"2026/12/26": 120}),
+            [],
+        )
+        # 4) 超過 7 天的舊排位不再自動重抓
+        self.assertEqual(
+            fn({"2026/12/10": {"A": "1"}}, "2027/01/01", now_1229, archived_run_counts={}),
+            [],
+        )
+
+    def test_p2_build_dashboard_resolve_target_date(self):
+        self.assertEqual(resolve_dashboard_target_date(["2026/12/23", "2026/12/26"], "2026-12-23"), "2026/12/23")
+        self.assertEqual(resolve_dashboard_target_date(["2026/12/23", "2026/12/26"], ""), "2026/12/26")
+        self.assertEqual(resolve_dashboard_target_date(["2026/12/23", "2026/12/26"], "2026/12/01"), "2026/12/26")
 
 
 if __name__ == "__main__":

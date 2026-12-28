@@ -190,6 +190,7 @@ jobs:
         if: steps.resolve_mode.outputs.mode != 'skip'
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          RACE_DATE: ${{ github.event.inputs.race_date || '' }}
         run: python build_dashboard.py
 
       - name: 自動更新 dashboard_data.json 至 GitHub Pages

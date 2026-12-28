@@ -2210,6 +2210,44 @@ def run_prerace(ss, page, session: requests.Session, race_date: str, racecourse:
     print(f"[{round(time.time() - t0, 1)}s] 賽前累積同步全數完成。")
 
 
+def resolve_postrace_target_dates(
+    horses_by_date: dict,
+    detected_date: str,
+    now_hkt: datetime,
+    explicit_race_date: str = "",
+    archived_run_counts: dict | None = None,
+) -> list[str]:
+    """決定賽後入庫目標賽日：支援顯式 RACE_DATE、今/昨常規賽日，以及延遲 2-7 日補跑未完整入庫賽日。"""
+    def _norm_slash(s: str) -> str:
+        t = str(s or "").strip().replace("-", "/")
+        m = re.match(r"^(\d{4})/(\d{1,2})/(\d{1,2})$", t)
+        return f"{int(m.group(1)):04d}/{int(m.group(2)):02d}/{int(m.group(3)):02d}" if m else t
+
+    norm_map = {_norm_slash(k): k for k in horses_by_date.keys() if str(k).strip()}
+    today_slash = now_hkt.strftime("%Y/%m/%d")
+    yesterday_slash = (now_hkt - timedelta(days=1)).strftime("%Y/%m/%d")
+    cutoff_slash = (now_hkt - timedelta(days=7)).strftime("%Y/%m/%d")
+
+    exp_norm = _norm_slash(explicit_race_date)
+    if exp_norm and exp_norm in norm_map:
+        return [norm_map[exp_norm]]
+
+    recent = [norm_map[d] for d in sorted(norm_map.keys(), reverse=True) if d in (today_slash, yesterday_slash)]
+    if recent:
+        return recent
+
+    det_norm = _norm_slash(detected_date)
+    if det_norm and det_norm in norm_map and det_norm <= today_slash:
+        return [norm_map[det_norm]]
+
+    counts_norm = {_norm_slash(k): int(v) for k, v in (archived_run_counts or {}).items() if str(k).strip()}
+    past_window = [d for d in sorted(norm_map.keys(), reverse=True) if cutoff_slash <= d <= today_slash]
+    unarchived = [norm_map[d] for d in past_window if counts_norm.get(d, 0) < 20]
+    if unarchived:
+        return [unarchived[0]]
+    return []
+
+
 def run_postrace(ss, page, session: requests.Session, detected_date: str):
     t0 = time.time()
     ws_card = ss.worksheet("當日排位與晨操")
@@ -2218,7 +2256,6 @@ def run_postrace(ss, page, session: requests.Session, detected_date: str):
 
     now_hkt = datetime.now(HKT)
     today_slash = now_hkt.strftime("%Y/%m/%d")
-    yesterday_slash = (now_hkt - timedelta(days=1)).strftime("%Y/%m/%d")
 
     card_rows = ws_card.get_all_values()[1:]
     horses_by_date = {}
@@ -2227,9 +2264,22 @@ def run_postrace(ss, page, session: requests.Session, detected_date: str):
             dt_s = str(r[1]).strip()
             horses_by_date.setdefault(dt_s, {})[r[7].strip()] = r[9].strip()
 
-    target_dates = [d for d in sorted(horses_by_date.keys(), reverse=True) if d in (today_slash, yesterday_slash)]
-    if not target_dates and detected_date in horses_by_date and detected_date <= today_slash:
-        target_dates = [detected_date]
+    archived_counts: dict[str, int] = {}
+    try:
+        for raw_dt in ws_runs.col_values(7)[1:]:
+            s_dt = str(raw_dt or "").strip().replace("-", "/")
+            if s_dt:
+                archived_counts[s_dt] = archived_counts.get(s_dt, 0) + 1
+    except Exception:
+        archived_counts = {}
+
+    target_dates = resolve_postrace_target_dates(
+        horses_by_date=horses_by_date,
+        detected_date=detected_date,
+        now_hkt=now_hkt,
+        explicit_race_date=os.environ.get("RACE_DATE", "").strip(),
+        archived_run_counts=archived_counts,
+    )
 
     if not target_dates:
         print(f"今日 ({today_slash}) 無待入庫之完賽排位，略過賽後入庫。")

@@ -1,3 +1,4 @@
+import argparse
 from datetime import datetime, timezone, timedelta
 import json
 import math
@@ -402,7 +403,24 @@ def fallback_simulate_and_rank(
     return prob_map, sim_map
 
 
+def resolve_dashboard_target_date(valid_dates: list[str], requested_date: str = "") -> str:
+    """決定儀表板建置目標賽日：支援顯式 --date / RACE_DATE，不存在或未指定時退回最新賽日。"""
+    if not valid_dates:
+        return norm_date(requested_date) or ""
+    req_norm = norm_date(requested_date)
+    if req_norm:
+        if req_norm in valid_dates:
+            return req_norm
+        print(f"⚠️ 指定 RACE_DATE={req_norm} 不存在於排位表（可用：{valid_dates[-3:]}），改用最新賽日 {valid_dates[-1]}。")
+    return valid_dates[-1]
+
+
 def main():
+    parser = argparse.ArgumentParser(description="建置 HKJC 儀表板 dashboard_data.json")
+    parser.add_argument("--date", default="", help="指定賽日 YYYY/MM/DD 或 YYYY-MM-DD")
+    args, _ = parser.parse_known_args()
+    requested_date = (args.date or os.environ.get("RACE_DATE", "")).strip()
+
     ss = connect_sheets()
     all_sheets = batch_read_sheets(
         ss,
@@ -424,7 +442,7 @@ def main():
         return
 
     valid_dates = sorted({norm_date(r.get("賽日")) for r in card_rows if norm_date(r.get("賽日"))})
-    target_date = valid_dates[-1] if valid_dates else card_rows[0].get("賽日", "").strip()
+    target_date = resolve_dashboard_target_date(valid_dates, requested_date) or card_rows[0].get("賽日", "").strip()
     today_cards = [r for r in card_rows if norm_date(r.get("賽日")) == target_date]
 
     horse_rows = {r["horse_id"]: r for r in all_sheets["馬匹檔案"] if r.get("horse_id")}

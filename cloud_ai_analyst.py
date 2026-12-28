@@ -62,6 +62,9 @@ def extract_tactical_feedback(ai_json: dict | None) -> dict | None:
     return tac_raw
 
 
+HKT = timezone(timedelta(hours=8))
+
+
 def _parse_hkt_dt(raw: str) -> datetime | None:
     txt = str(raw or "").replace("HKT", "").strip()
     if not txt:
@@ -168,7 +171,6 @@ try:
 except ImportError:
     pass
 
-HKT = timezone(timedelta(hours=8))
 SKILL_CANDIDATES = [
     Path(".agents/skills/hkjc-racing-analyst-v6-4/SKILL.md"),
     Path("skills/hkjc-racing-analyst-v6-4/SKILL.md"),
@@ -1248,10 +1250,10 @@ def main():
     batch_schema_prompt = (
         "你是《賽事深度分析師 v6.4 全雲端版》。請嚴格遵守系統規則（破除1-4檔機械鎖死、優先看預期實際走位、"
         "納入見習減磅真實+-磅、單邊檔位自檢、魔鬼代言人自檢、時間必須附帶掛牌與*場次），針對輸入的一或多場賽事量化簡報進行深度推理。\n"
-        "實戰覆盤四大紀律：① 五班混戰無絕對級數差／核心塞車率>=50%非單騎領放／核心雙熱Q<5.5倍且冷腳MC不足 → 直接 PASS 拒硬拆冷腳；"
-        "② 賠率快照距今逾 45 分鐘嚴禁把早盤落飛當臨場真飛；"
-        "③ 3馬複式宜採「1主核心＋1實戰好位/前領安全腳＋1價值/後上腳」，單騎放頭局禁止全選純後追；"
-        "④ 即使場中 🔴 偏移亦設上限，嚴禁踢走 2D MC 前三且臨場落飛的外檔強馬。\n"
+        "實戰覆盤四大紀律：① 第五班賽事一律強制 PASS（0注）；同場>=4匹初出馬黑盒局／核心塞車率>=50%非單騎領放／核心雙熱Q<5.5倍且冷腳MC/落飛不足 → 直接 PASS 拒硬拆冷腳；"
+        "② 賠率快照距今逾 25 分鐘嚴禁把早盤落飛當臨場真飛；落飛須按現價分級（<=12x 真錢支持、12-18x 次冷留意、>18x 不視為真錢落飛）；"
+        "③ 3馬複式宜採「1主核心＋1實戰好位/前領安全腳＋1價值/後上腳」，單騎放頭局禁止全選純後追；沙田長直路(1400-2000m)外檔具切入機會勿誤判死三疊，並優先平反上仗抗議被貶／嚴重失蹄受阻馬；"
+        "④ 沙田全天候泥地為獨立場地絕不套用草地跑線偏移；即使草地場中 🔴 偏移亦設上限，嚴禁踢走 2D MC 前三且臨場落飛的外檔強馬。\n"
         "請只輸出純 JSON 物件（不要加 Markdown 註解），頂層以場次編號字串為 key，格式如下：\n"
         "{\n"
         '  "races": {\n'
