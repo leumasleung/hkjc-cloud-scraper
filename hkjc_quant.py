@@ -1530,6 +1530,62 @@ def run_monte_carlo_sim(
     }
 
 
+def filter_active_runners_and_recalc_draws(
+    r_cards: list[dict],
+    win_map: dict[str, float] | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """偵測賽日臨場退賽馬（排位註明退出，或該場已開盤且有效賠率涵蓋 >=60% 出賽馬惟某駒缺席）並即時重算其餘馬匹實質檔位。"""
+    if not r_cards:
+        return [], []
+    wm = win_map or {}
+    n_cards = len(r_cards)
+    # 僅當該場已有完整開盤（至少4駒且涵蓋>=60%出賽馬、同時少於總排位數）才啟動賠率缺席退賽偵測
+    live_pool_complete = (
+        len(wm) >= 4
+        and len(wm) >= math.ceil(n_cards * 0.6)
+        and len(wm) < n_cards
+    )
+
+    active_raw: list[dict] = []
+    scratched: list[dict] = []
+    scratched_actual_draws: list[int] = []
+
+    for rc in r_cards:
+        hno = str(safe_int(rc.get("馬號"), 0))
+        marker_txt = f"{rc.get('馬名', '')} {rc.get('騎師', '')} {rc.get('實質檔位', '')}"
+        is_explicit_scr = "退出" in marker_txt
+        is_odds_scr = live_pool_complete and (hno not in wm)
+        if is_explicit_scr or is_odds_scr:
+            prev_d = safe_int(rc.get("實質檔位") or rc.get("原排檔"), 0) or 0
+            if prev_d > 0:
+                scratched_actual_draws.append(prev_d)
+            scratched.append({
+                "no": safe_int(hno, 0),
+                "name": str(rc.get("馬名", "")).strip(),
+                "draw": prev_d,
+                "reason": "排位退出" if is_explicit_scr else "臨場賠率退出(SCR)",
+            })
+        else:
+            active_raw.append(rc)
+
+    if not active_raw:
+        # 安全防護：絕不把整場清空
+        return [dict(rc) for rc in r_cards], []
+
+    if not scratched_actual_draws:
+        return [dict(rc) for rc in active_raw], scratched
+
+    recalc_cards: list[dict] = []
+    for rc in active_raw:
+        c_copy = dict(rc)
+        prev_d = safe_int(rc.get("實質檔位") or rc.get("原排檔"), 0) or 0
+        if prev_d > 0:
+            shift = sum(1 for sd in scratched_actual_draws if 0 < sd < prev_d)
+            c_copy["實質檔位"] = str(max(1, prev_d - shift))
+        recalc_cards.append(c_copy)
+    return recalc_cards, scratched
+
+
 def analyze_race_quant(
     race_no: int,
     r_cards: list[dict],
@@ -1547,9 +1603,12 @@ def analyze_race_quant(
     if not r_cards:
         raise ValueError(f"第 {race_no} 場無出賽排位資料")
 
-    dist = safe_int(r_cards[0].get("途程"), 1200) or 1200
-    r_class = str(r_cards[0].get("班次", "")).strip()
-    course_label = str(r_cards[0].get("馬場欄位", "ST")).strip()
+    win_map = parse_odds_cell_map((odds_row or {}).get("獨贏賠率(WIN)", ""))
+    active_cards, scratched_runners = filter_active_runners_and_recalc_draws(r_cards, win_map)
+
+    dist = safe_int(active_cards[0].get("途程"), 1200) or 1200
+    r_class = str(active_cards[0].get("班次", "")).strip()
+    course_label = str(active_cards[0].get("馬場欄位", "ST")).strip()
     weather_note = str((weather_row or {}).get("跑道及天氣備註", ""))
 
     geom = parse_rail_geometry(course_label, weather_note, dist)
@@ -1568,16 +1627,15 @@ def analyze_race_quant(
     bias_state = parse_inday_bias_state(postmortem_rows, target_date, race_no, venue_type=venue_type)
     wind_env = parse_wind_environment(weather_row, venue_type)
 
-    win_map = parse_odds_cell_map((odds_row or {}).get("獨贏賠率(WIN)", ""))
     pla_map = parse_odds_cell_map((odds_row or {}).get("位置賠率(PLA)", ""))
     qin_matrix = parse_odds_cell_map((odds_row or {}).get("連贏完整矩陣(QIN_ALL)", ""))
     qpl_matrix = parse_odds_cell_map((odds_row or {}).get("位置Q完整矩陣(QPL_ALL)", ""))
     steam_raw = str((odds_row or {}).get("熱門變動與落飛提示", "") or "")
 
-    # 解析落飛馬號集合
+    # 解析落飛馬號集合（同時相容「🔥累積落飛」與「⚡臨場急落」）
     steamer_hnos: set[str] = set()
     drifter_hnos: set[str] = set()
-    for m_st in re.finditer(r"落飛[^|]*?(\d{1,2})號", steam_raw):
+    for m_st in re.finditer(r"(?:落飛|急落)[^|]*?(\d{1,2})號", steam_raw):
         steamer_hnos.add(str(int(m_st.group(1))))
     for m_dr in re.finditer(r"回飛[^|]*?(\d{1,2})號", steam_raw):
         drifter_hnos.add(str(int(m_dr.group(1))))
@@ -1585,7 +1643,7 @@ def analyze_race_quant(
     # 第一輪：逐駒收集基本面、跑法與減磅數據
     pre_runners = []
     debutant_cnt = 0
-    for rc in sorted(r_cards, key=lambda x: safe_int(x.get("馬號"), 99)):
+    for rc in sorted(active_cards, key=lambda x: safe_int(x.get("馬號"), 99)):
         hno = str(safe_int(rc.get("馬號"), 0))
         hid = str(rc.get("horse_id", "")).strip()
         hprof = horse_map.get(hid, {})
@@ -2292,6 +2350,7 @@ def analyze_race_quant(
         "steam_raw": steam_raw or "尚未有賠率異動",
         "top3_picks": top3,
         "ranked_runners": ranked_runners,
+        "scratched_runners": scratched_runners,
         "mc_summary": mc_summary,
         "mc_data": mc_data,
         "draw_check_note": draw_check_note,

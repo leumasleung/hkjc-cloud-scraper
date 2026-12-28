@@ -14,6 +14,7 @@ from hkjc_quant import (
     analyze_race_quant,
     compute_empirical_standards,
     compute_weight_metrics,
+    filter_active_runners_and_recalc_draws,
     filter_records_before_date,
     infer_tactical_overrides_from_ai_row,
     is_awt_track,
@@ -403,6 +404,36 @@ def fallback_simulate_and_rank(
     return prob_map, sim_map
 
 
+def build_official_race_result(r_cards: list[dict], today_runs_by_hid: dict[str, list[dict]]) -> list[dict]:
+    """組裝該場當日官方賽果（獨立於賽前往績 runs，避免日期防洩漏過濾切斷 postmortem 與前端展示）。"""
+    results: list[dict] = []
+    for rc in r_cards:
+        hid = str(rc.get("horse_id", "")).strip()
+        if not hid:
+            continue
+        today_list = today_runs_by_hid.get(hid) or []
+        if not today_list:
+            continue
+        tr = today_list[0]
+        pos = safe_int(re.sub(r"[^\d]", "", str(tr.get("名次", ""))))
+        if not pos or pos < 1 or pos > 14:
+            continue
+        hno = str(rc.get("馬號", "")).strip()
+        results.append({
+            "pos": pos,
+            "no": safe_int(hno, 0),
+            "name": rc.get("馬名", ""),
+            "draw": safe_int(tr.get("檔位") or rc.get("實質檔位"), ""),
+            "win_odds": str(tr.get("獨贏賠率", "") or ""),
+            "running_pos": str(tr.get("沿途走位", "") or ""),
+            "finish_time": str(tr.get("完成時間", "") or ""),
+            "last_400": str(tr.get("末400秒數", "") or ""),
+            "incident": str(tr.get("競賽事件/備註", "") or "")[:60],
+        })
+    results.sort(key=lambda x: (x["pos"], safe_int(x["no"], 99)))
+    return results
+
+
 def resolve_dashboard_target_date(valid_dates: list[str], requested_date: str = "") -> str:
     """決定儀表板建置目標賽日：支援顯式 --date / RACE_DATE，不存在或未指定時退回最新賽日。"""
     if not valid_dates:
@@ -459,6 +490,13 @@ def main():
         hid = r.get("horse_id", "")
         if hid:
             runs_by_hid.setdefault(hid, []).append(r)
+
+    today_runs_by_hid = {}
+    for r in all_runs:
+        if norm_date(r.get("日期")) == target_date:
+            hid = str(r.get("horse_id", "")).strip()
+            if hid:
+                today_runs_by_hid.setdefault(hid, []).append(r)
 
     trials_by_hid = {}
     for t in filter_records_before_date(all_trials, target_date, ("試閘日期", "日期")):
@@ -548,6 +586,10 @@ def main():
             latest_ai_time = a_row.get("更新時間(HKT)", "")
 
         win_map = dict(x.split(":", 1) for x in str(o_row.get("獨贏賠率(WIN)", "")).split(" | ") if ":" in x)
+        win_map_num = parse_odds_cell_map(o_row.get("獨贏賠率(WIN)", ""))
+        official_result = build_official_race_result(r_cards, today_runs_by_hid)
+        active_cards, scratched_runners = filter_active_runners_and_recalc_draws(r_cards, win_map_num)
+
         pla_map = dict(x.split(":", 1) for x in str(o_row.get("位置賠率(PLA)", "")).split(" | ") if ":" in x)
         qin_top = [x for x in str(o_row.get("連贏熱門前15(QIN)", "")).split(" | ") if ":" in x][:12]
         qpl_top = [x for x in str(o_row.get("位置Q熱門前15(QPL)", "")).split(" | ") if ":" in x][:12]
@@ -576,10 +618,10 @@ def main():
         q_res = None
         q_by_hno = {}
         try:
-            inferred_tac = infer_tactical_overrides_from_ai_row(a_row, r_cards)
+            inferred_tac = infer_tactical_overrides_from_ai_row(a_row, active_cards)
             q_res = analyze_race_quant(
                 race_no=rno,
-                r_cards=r_cards,
+                r_cards=active_cards,
                 horse_map=horse_rows,
                 runs_by_hid=runs_by_hid,
                 trials_by_hid=trials_by_hid,
@@ -595,7 +637,7 @@ def main():
             print(f"[警告] 第 {rno} 場 2D 物理模擬略過 ({e})")
 
         fb_prob_map, fb_sim_map = fallback_simulate_and_rank(
-            r_cards=r_cards, runs_by_hid=runs_by_hid, trials_by_hid=trials_by_hid,
+            r_cards=active_cards, runs_by_hid=runs_by_hid, trials_by_hid=trials_by_hid,
             focus_map=focus_map, win_map=win_map, dist=dist, course_code=course_label,
             pace_tag=pace_tag, std_400=std_400, wind_kmh=wind_kmh, going=going_str
         )
@@ -608,7 +650,7 @@ def main():
         final_sim_map = {**fb_sim_map, **gemini_sim_map}
 
         runners_ui = []
-        for rc in r_cards:
+        for rc in active_cards:
             hno = str(rc.get("馬號", "")).strip()
             hid = rc.get("horse_id", "")
             hprof = horse_rows.get(hid, {})
@@ -686,6 +728,7 @@ def main():
                     f"同騎:{rc.get('同騎戰績','-')}｜騎練:{rc.get('同騎練戰績','-')}｜久休:{hprof.get('久休復出戰績','-')}"
                 ),
                 "special_factors": rc.get("特別因素", ""),
+                "vet_summary": rc.get("獸醫摘要", ""),
                 "runs": last4_runs_brief,
                 "trials": trials_brief,
                 "trip_physics": trip_physics,
@@ -765,6 +808,8 @@ def main():
             "qin_all": qin_all_map,
             "qpl_all": qpl_all_map,
             "physics_summary": physics_summary,
+            "official_result": official_result,
+            "scratched_runners": scratched_runners,
             "runners": runners_ui
         })
 

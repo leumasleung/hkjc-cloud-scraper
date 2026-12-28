@@ -444,22 +444,9 @@ def connect_spreadsheet():
     return gc.open_by_key(sheet_id)
 
 
-def read_sheet_records(ss, title: str, ensure_headers: list[str] | None = None) -> tuple[Any, list[dict]]:
-    titles = {ws.title: ws for ws in ss.worksheets()}
-    if title not in titles:
-        if ensure_headers:
-            ws = ss.add_worksheet(title=title, rows=500, cols=len(ensure_headers))
-            ws.update(values=[ensure_headers], range_name=f"A1:{rowcol_to_a1(1, len(ensure_headers))}")
-            return ws, []
-        return None, []
-
-    ws = titles[title]
-    vals = ws.get_all_values()
-    if not vals:
-        if ensure_headers:
-            ws.update(values=[ensure_headers], range_name=f"A1:{rowcol_to_a1(1, len(ensure_headers))}")
-        return ws, []
-
+def _values_to_records(vals: list) -> list[dict]:
+    if not vals or len(vals) < 2:
+        return []
     headers = [str(h).strip() for h in vals[0]]
     records = []
     for row in vals[1:]:
@@ -471,7 +458,86 @@ def read_sheet_records(ss, title: str, ensure_headers: list[str] | None = None) 
             if headers[i]
         }
         records.append(rec)
-    return ws, records
+    return records
+
+
+def _is_sheets_rate_limit_error(err: Exception) -> bool:
+    msg = str(err)
+    return "429" in msg or "Quota" in msg or "RATE_LIMIT" in msg
+
+
+def batch_read_sheets(
+    ss,
+    sheet_titles: list[str],
+    ensure_headers_map: dict[str, list[str]] | None = None,
+    retry_wait_base: float = 15.0,
+) -> tuple[dict[str, Any], dict[str, list[dict]]]:
+    """以單次 worksheets() + 單次 values_batch_get() 批次讀取全量工作表（省 90% 配額），遇 429 自動指數退避重試。"""
+    headers_map = ensure_headers_map or {}
+    ws_map = {ws.title: ws for ws in ss.worksheets()}
+    for title, headers in headers_map.items():
+        if title not in ws_map:
+            ws = ss.add_worksheet(title=title, rows=500, cols=len(headers))
+            ws.update(values=[headers], range_name=f"A1:{rowcol_to_a1(1, len(headers))}")
+            ws_map[title] = ws
+
+    to_fetch = [t for t in sheet_titles if t in ws_map]
+    result = {t: [] for t in sheet_titles}
+    if not to_fetch:
+        return ws_map, result
+
+    last_err = None
+    for attempt in range(4):
+        try:
+            resp = ss.values_batch_get(ranges=to_fetch)
+            value_ranges = resp.get("valueRanges", [])
+            for title, vr in zip(to_fetch, value_ranges):
+                vals = vr.get("values", [])
+                if not vals and title in headers_map:
+                    hdr = headers_map[title]
+                    ws_map[title].update(values=[hdr], range_name=f"A1:{rowcol_to_a1(1, len(hdr))}")
+                result[title] = _values_to_records(vals)
+            return ws_map, result
+        except Exception as e:
+            last_err = e
+            if _is_sheets_rate_limit_error(e) and attempt < 3:
+                wait_s = retry_wait_base * (attempt + 1)
+                print(f"Google Sheets API 讀取配額暫滿 (429)，等待 {wait_s:.0f} 秒後重試 ({attempt + 1}/4)...")
+                if wait_s > 0:
+                    time.sleep(wait_s)
+                continue
+            raise
+    raise RuntimeError(f"批次讀取 Google Sheets 失敗：{last_err}")
+
+
+def read_sheet_records(ss, title: str, ensure_headers: list[str] | None = None) -> tuple[Any, list[dict]]:
+    titles = {ws.title: ws for ws in ss.worksheets()}
+    if title not in titles:
+        if ensure_headers:
+            ws = ss.add_worksheet(title=title, rows=500, cols=len(ensure_headers))
+            ws.update(values=[ensure_headers], range_name=f"A1:{rowcol_to_a1(1, len(ensure_headers))}")
+            return ws, []
+        return None, []
+
+    ws = titles[title]
+    vals = None
+    for attempt in range(4):
+        try:
+            vals = ws.get_all_values()
+            break
+        except Exception as e:
+            if _is_sheets_rate_limit_error(e) and attempt < 3:
+                wait_s = 15 * (attempt + 1)
+                print(f"讀取《{title}》遇配額限制 (429)，等待 {wait_s} 秒後重試 ({attempt + 1}/4)...")
+                time.sleep(wait_s)
+                continue
+            raise
+    if not vals:
+        if ensure_headers:
+            ws.update(values=[ensure_headers], range_name=f"A1:{rowcol_to_a1(1, len(ensure_headers))}")
+        return ws, []
+
+    return ws, _values_to_records(vals)
 
 
 def build_race_dossier_dict(q_res: dict, weather_row: dict, odds_row: dict) -> dict:
@@ -951,6 +1017,16 @@ def write_step_summary(lines: list[str]):
             pass
 
 
+def merge_postmortem_llm_row(pm_quant: dict, pm_ai: dict | None) -> list[str]:
+    """鎖定量化引擎產出的場中覆盤結構化欄位（0..6 欄：草地/泥地隔離與置信度格式），僅允許 LLM 潤飾第 8 欄 bet_review。"""
+    row = list(pm_quant["sheet_row_8col"])
+    if isinstance(pm_ai, dict):
+        br = str(pm_ai.get("bet_review") or "").strip()
+        if br:
+            row[7] = br
+    return row
+
+
 def main():
     parser = argparse.ArgumentParser(description="HKJC v6.4 全雲端 AI 自動分析與場中滾動覆盤")
     parser.add_argument("--date", default=os.getenv("RACE_DATE", ""), help="指定賽日 (YYYY/MM/DD)")
@@ -969,9 +1045,26 @@ def main():
         now_hkt = datetime.now(HKT)
         try:
             ss_chk = connect_spreadsheet()
-            card_dates = ss_chk.worksheet("當日排位與晨操").col_values(2)[1:80]
-            _, w_rows_chk = read_sheet_records(ss_chk, "天氣與跑道監測")
-            _, ai_rows_chk = read_sheet_records(ss_chk, AI_SHEET_TITLE)
+            ws_avail = {ws.title for ws in ss_chk.worksheets()}
+            ranges_chk = []
+            if "當日排位與晨操" in ws_avail:
+                ranges_chk.append("當日排位與晨操!B2:B80")
+            if "天氣與跑道監測" in ws_avail:
+                ranges_chk.append("天氣與跑道監測")
+            if AI_SHEET_TITLE in ws_avail:
+                ranges_chk.append(AI_SHEET_TITLE)
+            card_dates, w_rows_chk, ai_rows_chk = [], [], []
+            if ranges_chk:
+                resp_chk = ss_chk.values_batch_get(ranges=ranges_chk)
+                vrs = resp_chk.get("valueRanges", [])
+                for rng_lbl, vr in zip(ranges_chk, vrs):
+                    vals_r = vr.get("values", [])
+                    if rng_lbl == "當日排位與晨操!B2:B80":
+                        card_dates = [str(row[0]).strip() for row in vals_r if row and str(row[0]).strip()]
+                    elif rng_lbl == "天氣與跑道監測":
+                        w_rows_chk = _values_to_records(vals_r)
+                    elif rng_lbl == AI_SHEET_TITLE:
+                        ai_rows_chk = _values_to_records(vals_r)
             mode_out, reason = resolve_schedule_decision(slot, now_hkt, card_dates, w_rows_chk, ai_rows_chk)
             print(f"[智能排程] slot={slot} | {now_hkt.strftime('%Y-%m-%d %H:%M HKT')} -> {mode_out} ({reason})", file=sys.stderr)
             print(mode_out)
@@ -1001,15 +1094,33 @@ def main():
             break
 
     ss = connect_spreadsheet()
-    _, card_rows = read_sheet_records(ss, "當日排位與晨操")
-    _, horse_list = read_sheet_records(ss, "馬匹檔案")
-    _, all_runs = read_sheet_records(ss, "歷季賽績庫")
-    _, all_trials = read_sheet_records(ss, "試閘明細庫")
-    _, weather_rows = read_sheet_records(ss, "天氣與跑道監測")
-    _, odds_rows = read_sheet_records(ss, "賠率走勢與彩池快照")
-    _, std_rows = read_sheet_records(ss, "跑道標準與紀錄時間")
-    ws_post, post_rows = read_sheet_records(ss, POSTMORTEM_SHEET_TITLE, ensure_headers=POSTMORTEM_HEADERS)
-    ws_ai, ai_rows = read_sheet_records(ss, AI_SHEET_TITLE, ensure_headers=AI_HEADERS)
+    ws_map, all_sheets = batch_read_sheets(
+        ss,
+        [
+            "當日排位與晨操",
+            "馬匹檔案",
+            "歷季賽績庫",
+            "試閘明細庫",
+            "天氣與跑道監測",
+            "賠率走勢與彩池快照",
+            "跑道標準與紀錄時間",
+            POSTMORTEM_SHEET_TITLE,
+            AI_SHEET_TITLE,
+        ],
+        ensure_headers_map={
+            POSTMORTEM_SHEET_TITLE: POSTMORTEM_HEADERS,
+            AI_SHEET_TITLE: AI_HEADERS,
+        },
+    )
+    card_rows = all_sheets["當日排位與晨操"]
+    horse_list = all_sheets["馬匹檔案"]
+    all_runs = all_sheets["歷季賽績庫"]
+    all_trials = all_sheets["試閘明細庫"]
+    weather_rows = all_sheets["天氣與跑道監測"]
+    odds_rows = all_sheets["賠率走勢與彩池快照"]
+    std_rows = all_sheets["跑道標準與紀錄時間"]
+    ws_post, post_rows = ws_map.get(POSTMORTEM_SHEET_TITLE), all_sheets[POSTMORTEM_SHEET_TITLE]
+    ws_ai, ai_rows = ws_map.get(AI_SHEET_TITLE), all_sheets[AI_SHEET_TITLE]
 
     print(
         f"[全量讀取確認] 排位:{len(card_rows)}｜馬匹:{len(horse_list)}｜往績:{len(all_runs)}｜"
@@ -1083,31 +1194,13 @@ def main():
             pm_row = pm_quant["sheet_row_8col"]
             if has_llm:
                 pm_prompt = (
-                    "請根據以下當日已完賽場次的官方統計數據，依 v6.4 場中滾動覆盤規範只輸出純 JSON 物件：\n"
+                    "請根據以下當日已完賽場次的官方統計數據，依 v6.4 場中滾動覆盤規範只輸出純 JSON 物件。\n"
+                    "注意：黃金跑線、步速傾向與置信度覆蓋欄位已由量化引擎鎖定（確保草地/泥地隔離格式不變），你只需撰寫精簡的投注與失誤覆盤評語。\n"
                     f"{json.dumps(pm_quant, ensure_ascii=False, indent=2)}\n\n"
-                    'JSON 格式：{"golden_lane": "...", "pace_tendency": "...", "override_summary": "...", "bet_review": "..."}'
+                    'JSON 格式：{"bet_review": "..."}'
                 )
                 pm_ai = call_llm_json(skill_text, pm_prompt, provider_cfg)
-                if isinstance(pm_ai, dict):
-                    gl = str(pm_ai.get("golden_lane") or pm_quant["golden_lane"]).strip()
-                    pt = str(pm_ai.get("pace_tendency") or pm_quant["pace_tendency"]).strip()
-                    ov_sub = str(pm_ai.get("override_summary") or "").strip()
-                    ov = (
-                        f"【置信度：{pm_quant['confidence']}】｜【{pm_quant['apply_from']}】｜{ov_sub}"
-                        if ov_sub
-                        else pm_quant["override_txt"]
-                    )
-                    br = str(pm_ai.get("bet_review") or pm_quant["bet_review"]).strip()
-                    pm_row = [
-                        target_date,
-                        pm_quant["scope_label"],
-                        pm_quant["course_label"],
-                        pm_quant["going"],
-                        gl,
-                        pt,
-                        ov,
-                        br,
-                    ]
+                pm_row = merge_postmortem_llm_row(pm_quant, pm_ai)
                 time.sleep(3.0)
 
             print(f"[場中滾動覆盤] {target_date} {pm_row[1]} -> {pm_row[6]}")

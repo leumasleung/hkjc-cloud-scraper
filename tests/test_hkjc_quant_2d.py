@@ -4,7 +4,12 @@ import types
 import unittest
 
 try:
-    from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks, resolve_dashboard_target_date
+    from build_dashboard import (
+        build_official_race_result,
+        parse_gemini_sim_400m,
+        parse_win_prob_ranks,
+        resolve_dashboard_target_date,
+    )
 except ModuleNotFoundError:
     _ga = types.ModuleType("google.auth")
     _go2 = types.ModuleType("google.oauth2")
@@ -24,9 +29,20 @@ except ModuleNotFoundError:
     sys.modules.setdefault("gspread", _gs)
     sys.modules.setdefault("gspread.utils", _gu)
     sys.modules.setdefault("requests", _req)
-    from build_dashboard import parse_gemini_sim_400m, parse_win_prob_ranks, resolve_dashboard_target_date
+    from build_dashboard import (
+        build_official_race_result,
+        parse_gemini_sim_400m,
+        parse_win_prob_ranks,
+        resolve_dashboard_target_date,
+    )
 
-from cloud_ai_analyst import assemble_18col_row, build_race_dossier_dict, extract_tactical_feedback
+from cloud_ai_analyst import (
+    assemble_18col_row,
+    batch_read_sheets,
+    build_race_dossier_dict,
+    extract_tactical_feedback,
+    merge_postmortem_llm_row,
+)
 from hkjc_quant import (
     analyze_inday_postmortem_quant,
     analyze_race_quant,
@@ -35,6 +51,7 @@ from hkjc_quant import (
     compute_extra_distance_tax,
     compute_last400_profile,
     evaluate_pool_betting,
+    filter_active_runners_and_recalc_draws,
     filter_records_before_date,
     infer_tactical_overrides_from_ai_row,
     normalize_tactical_overrides,
@@ -1122,6 +1139,273 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertEqual(resolve_dashboard_target_date(["2026/12/23", "2026/12/26"], "2026-12-23"), "2026/12/23")
         self.assertEqual(resolve_dashboard_target_date(["2026/12/23", "2026/12/26"], ""), "2026/12/26")
         self.assertEqual(resolve_dashboard_target_date(["2026/12/23", "2026/12/26"], "2026/12/01"), "2026/12/26")
+
+    def test_bug1_official_race_result_independent_of_prerace_date_filter(self):
+        import argparse
+        import contextlib
+        import io
+        from unittest.mock import patch
+        from scripts import cloud_dispatch
+
+        r_cards = [
+            {"馬號": "1", "horse_id": "H1", "馬名": "甲", "實質檔位": "3"},
+            {"馬號": "2", "horse_id": "H2", "馬名": "乙", "實質檔位": "6"},
+        ]
+        today_runs = {
+            "H1": [{"名次": "02", "檔位": "3", "獨贏賠率": "4.5", "沿途走位": "4 3 2", "完成時間": "1.22.10", "末400秒數": "22.80"}],
+            "H2": [{"名次": "01", "檔位": "6", "獨贏賠率": "8.0", "沿途走位": "6 5 1", "完成時間": "1.21.95", "末400秒數": "22.40"}],
+        }
+        off_res = build_official_race_result(r_cards, today_runs)
+        self.assertEqual([x["no"] for x in off_res], [2, 1])
+        self.assertEqual(off_res[0]["pos"], 1)
+
+        fake_payload = {
+            "meta": {"race_date": "2026/12/26", "track_bias": None},
+            "races": [{
+                "race_no": 1,
+                "course": 'ST (草地"A"賽道)',
+                "distance": 1400,
+                "race_class": "第三班",
+                "status": "ACTION",
+                "bet_combo": "1-2",
+                "official_result": off_res,
+                "runners": [{"no": 1, "name": "甲", "draw": 3, "gemini_brief": {"runs": []}}],
+            }],
+        }
+        buf = io.StringIO()
+        with patch.object(cloud_dispatch, "_fetch_dashboard_json", return_value=fake_payload):
+            with contextlib.redirect_stdout(buf):
+                cloud_dispatch.cmd_postmortem(argparse.Namespace())
+        out = buf.getvalue()
+        self.assertIn("1名:#2乙(6檔/W:8.0/走:6 5 1/22.40s)", out)
+        self.assertIn("2名:#1甲(3檔/W:4.5/走:4 3 2/22.80s)", out)
+
+    def test_bug2_intraday_flash_steamer_jilu_recognized(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        odds_row["熱門變動與落飛提示"] = "⚡臨場急落:2號(上輪10.0→7.5, -25%)"
+        res = analyze_race_quant(
+            5, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26"
+        )
+        h2 = next(x for x in res["ranked_runners"] if x["hno"] == "2")
+        self.assertTrue(h2["is_steamer"])
+        self.assertTrue(any("臨場真錢落飛支持" in hl for hl in h2["highlights"]))
+
+    def test_bug3_cloud_dispatch_dossier_prints_vet_note_from_runner(self):
+        import argparse
+        import contextlib
+        import io
+        from pathlib import Path
+        from unittest.mock import patch
+        from scripts import cloud_dispatch
+
+        fake_payload = {
+            "meta": {"race_date": "2026/12/26", "rail": "ST A", "going": "好地", "wind": "--", "weather_summary": "--"},
+            "races": [{
+                "race_no": 1,
+                "course": 'ST (草地"A"賽道)',
+                "distance": 1400,
+                "race_class": "第三班",
+                "std_final_400": 22.9,
+                "top3_win": "1(3.0)",
+                "steam_alert": "-",
+                "qin_top": [],
+                "qpl_top": [],
+                "scratched_runners": [{"no": 3, "name": "退出馬", "draw": 3, "reason": "臨場賠率退出(SCR)"}],
+                "runners": [{
+                    "no": 1, "name": "測試馬", "draw": 1, "weight": 125, "jockey": "潘頓", "trainer": "蔡約翰",
+                    "gear": "B", "win": 3.0, "pla": 1.4, "jockey_trial": "是",
+                    "vet_note": "流鼻血",
+                    "gemini_brief": {"weight_detail": "實負125磅", "rating_trend": "60", "records": "-", "runs": [], "trials": []},
+                }],
+            }],
+        }
+        buf = io.StringIO()
+        with patch.object(cloud_dispatch, "_fetch_dashboard_json", return_value=fake_payload):
+            with contextlib.redirect_stdout(buf):
+                cloud_dispatch.cmd_dossier(argparse.Namespace(races="1"))
+        out = buf.getvalue()
+        self.assertIn("流鼻血", out)
+        self.assertIn("SCRATCHED: #3退出馬", out)
+
+        dash_src = Path("build_dashboard.py").read_text(encoding="utf-8")
+        self.assertIn('"vet_summary": rc.get("獸醫摘要", "")', dash_src)
+
+    def test_bug4_late_scratch_excluded_and_draws_shifted_inward(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        for idx, c in enumerate(r_cards, start=1):
+            c["原排檔"] = str(idx)
+            c["實質檔位"] = str(idx)
+
+        # 移除 #2 (2檔) 的 WIN 賠率，模擬臨場退賽
+        odds_row["獨贏賠率(WIN)"] = "1:4.0 | 3:5.0 | 4:6.0 | 5:7.0 | 6:8.0 | 7:10.0 | 8:14.0"
+        res = analyze_race_quant(
+            1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26"
+        )
+        self.assertEqual(len(res["ranked_runners"]), 7)
+        self.assertNotIn("2", [x["hno"] for x in res["ranked_runners"]])
+        self.assertEqual(res["scratched_runners"][0]["no"], 2)
+
+        by_hno = {x["hno"]: x for x in res["ranked_runners"]}
+        self.assertEqual(by_hno["1"]["draw"], 1)
+        self.assertEqual(by_hno["3"]["draw"], 2)
+        self.assertEqual(by_hno["8"]["draw"], 7)
+
+        # 尚未開盤（盲測空 win_map）時不可誤殺任何馬匹
+        active_blind, scr_blind = filter_active_runners_and_recalc_draws(r_cards, {})
+        self.assertEqual(len(active_blind), 8)
+        self.assertEqual(scr_blind, [])
+
+    def test_bug5_postmortem_llm_cannot_overwrite_structured_surface_fields(self):
+        pm_quant = {
+            "sheet_row_8col": [
+                "2026/12/26",
+                "R1-R6",
+                'ST (草地"A"賽道)',
+                "草:好地｜泥:好地",
+                "草地:貼欄1-2疊黃金省位帶（頭3場轉彎冠軍平均2.0檔）｜泥地:🟡初步外移至中外疊2-4疊（頭2場轉彎冠軍平均9.5檔）",
+                "草地:步速公平視臨場快慢（前領贏1場／居中後追贏2場）｜泥地:偏利前領/跟前（2/2場頭馬早段守前3位）",
+                "【置信度：🔴】｜【適用 R7-R11】｜啟動劇本3實測覆蓋：強化內欄省位帶權重｜泥地獨立不套用草地偏移",
+                "預設覆盤評語",
+            ]
+        }
+        pm_ai = {
+            "golden_lane": "今天全部有利外檔",
+            "pace_tendency": "全部利放頭",
+            "override_summary": "改寫覆蓋",
+            "bet_review": "R1-R6 實戰檢討：前領馬較預期搶眼。",
+        }
+        merged = merge_postmortem_llm_row(pm_quant, pm_ai)
+        self.assertEqual(merged[4], pm_quant["sheet_row_8col"][4])
+        self.assertEqual(merged[5], pm_quant["sheet_row_8col"][5])
+        self.assertEqual(merged[6], pm_quant["sheet_row_8col"][6])
+        self.assertEqual(merged[7], "R1-R6 實戰檢討：前領馬較預期搶眼。")
+
+    def test_cloud_ai_analyst_batch_read_sheets_retries_429_and_creates_missing(self):
+        class _FakeWS:
+            def __init__(self, title):
+                self.title = title
+                self.updated = []
+
+            def update(self, values, range_name):
+                self.updated.append((range_name, values))
+
+        class _FakeSS:
+            def __init__(self):
+                self.ws_calls = 0
+                self.batch_calls = 0
+                self.created = []
+                self._sheets = [_FakeWS("當日排位與晨操")]
+
+            def worksheets(self):
+                self.ws_calls += 1
+                return list(self._sheets)
+
+            def add_worksheet(self, title, rows, cols):
+                ws = _FakeWS(title)
+                self.created.append(title)
+                self._sheets.append(ws)
+                return ws
+
+            def values_batch_get(self, ranges):
+                self.batch_calls += 1
+                if self.batch_calls == 1:
+                    raise RuntimeError("APIError: [429]: Quota exceeded")
+                return {
+                    "valueRanges": [
+                        {"values": [["賽日", "場次", "馬號"], ["2026/12/26", "1", "1"]]},
+                        {"values": [["ai_uid", "賽日"]]},
+                    ]
+                }
+
+        fake_ss = _FakeSS()
+        ws_map, data = batch_read_sheets(
+            fake_ss,
+            ["當日排位與晨操", "AI場次分析建議"],
+            ensure_headers_map={"AI場次分析建議": ["ai_uid", "賽日"]},
+            retry_wait_base=0.0,
+        )
+        self.assertEqual(fake_ss.ws_calls, 1)
+        self.assertEqual(fake_ss.batch_calls, 2)
+        self.assertEqual(fake_ss.created, ["AI場次分析建議"])
+        self.assertEqual(len(data["當日排位與晨操"]), 1)
+        self.assertEqual(data["當日排位與晨操"][0]["場次"], "1")
+        self.assertEqual(data["AI場次分析建議"], [])
+        self.assertIn("AI場次分析建議", ws_map)
+
+    def test_backtest_engine_zero_leakage_calibration_and_roi(self):
+        from scripts.backtest import evaluate_backtest_dataset, format_backtest_report
+
+        r_cards_1, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        card_rows = []
+        all_runs = []
+        for idx, c in enumerate(r_cards_1):
+            c_r1 = dict(c, 賽日="2026/12/26", 場次="1", 馬場欄位='ST (草地"A"賽道)', 途程="1400", 班次="第三班", 烙號=f"B1{idx:02d}")
+            card_rows.append(c_r1)
+            for rr in runs_by_hid[c["horse_id"]]:
+                all_runs.append(dict(rr, 日期="2026/12/10", 烙號=f"B1{idx:02d}", 馬名=c["馬名"]))
+            # 當日賽果（#3 勝、#5 第二、#7 第三）
+            plc_map = {3: 1, 5: 2, 7: 3, 1: 4, 2: 5, 4: 6, 6: 7, 8: 8}
+            plc = plc_map[int(c["馬號"])]
+            all_runs.append({
+                "horse_id": c["horse_id"], "烙號": f"B1{idx:02d}", "馬名": c["馬名"],
+                "日期": "2026/12/26", "場次": "261", "名次": f"{plc:02d}",
+                "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好",
+                "檔位": c["實質檔位"], "獨贏賠率": str(4.2 if int(c["馬號"]) == 3 else 10.0),
+                "沿途走位": "4 3 1" if plc == 1 else "5 5 5", "完賽秒數": "82.00", "末400秒數": "22.50",
+            })
+            # 未來賽果（不應洩漏到 2026/12/26 的模型運算）
+            all_runs.append({
+                "horse_id": c["horse_id"], "烙號": f"B1{idx:02d}", "馬名": c["馬名"],
+                "日期": "2026/12/29", "場次": "291", "名次": "01",
+                "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第三班", "掛牌": "好",
+                "檔位": c["實質檔位"], "獨贏賠率": "2.0", "沿途走位": "1 1 1", "完賽秒數": "79.00", "末400秒數": "21.10",
+            })
+
+        # 第二場：第五班強制 PASS，冷門 25.0x 贏出
+        r_cards_2, hm2, rbh2, _, _, o2 = self._build_fixture_field()
+        for idx, c in enumerate(r_cards_2):
+            hid_new = f"HK_C5_{idx + 1}"
+            horse_map[hid_new] = hm2[c["horse_id"]]
+            c_r2 = dict(c, horse_id=hid_new, 賽日="2026/12/26", 場次="2", 馬場欄位='ST (草地"A"賽道)', 途程="1400", 班次="第五班", 烙號=f"B2{idx:02d}")
+            card_rows.append(c_r2)
+            for rr in rbh2[c["horse_id"]]:
+                all_runs.append(dict(rr, horse_id=hid_new, 日期="2026/12/08", 烙號=f"B2{idx:02d}", 馬名=c["馬名"]))
+            plc = 1 if int(c["馬號"]) == 8 else (int(c["馬號"]) + 1)
+            all_runs.append({
+                "horse_id": hid_new, "烙號": f"B2{idx:02d}", "馬名": c["馬名"],
+                "日期": "2026/12/26", "場次": "262", "名次": f"{plc:02d}",
+                "馬場跑道": '沙田草地"A"', "途程": "1400", "班次": "第五班", "掛牌": "好",
+                "檔位": c["實質檔位"], "獨贏賠率": str(25.0 if plc == 1 else 8.0),
+                "沿途走位": "8 7 1" if plc == 1 else "3 3 4", "完賽秒數": "83.00", "末400秒數": "23.10",
+            })
+
+        all_sheets = {
+            "當日排位與晨操": card_rows,
+            "馬匹檔案": list(horse_map.values()),
+            "歷季賽績庫": all_runs,
+            "試閘明細庫": [],
+            "跑道標準與紀錄時間": [],
+            "天氣與跑道監測": [{**weather_row, "賽日": "2026/12/26", "擷取時間(HKT)": "2026-12-26 12:30"}],
+            "賠率走勢與彩池快照": [
+                {**odds_row, "odds_uid": "20261226_R1_LATEST", "賽日": "2026/12/26", "場次": "1", "擷取時間(HKT)": "2026-12-26 12:30"},
+                {**o2, "odds_uid": "20261226_R2_LATEST", "賽日": "2026/12/26", "場次": "2", "擷取時間(HKT)": "2026-12-26 12:30"},
+            ],
+        }
+        report = evaluate_backtest_dataset(all_sheets, dates=["2026/12/26"])
+        self.assertEqual(report["summary"]["total_races"], 2)
+        self.assertGreaterEqual(report["status_stats"]["PASS"]["races"], 1)
+        self.assertGreater(report["summary"]["brier_score"], 0.0)
+        self.assertLess(report["summary"]["brier_score"], 1.0)
+        self.assertGreater(report["summary"]["market_brier_score"], 0.0)
+        self.assertLess(report["summary"]["market_brier_score"], 1.0)
+        self.assertEqual(
+            sum(b["count"] for b in report["calibration"]),
+            report["summary"]["total_runners"],
+        )
+        txt = format_backtest_report(report, verbose=True)
+        self.assertIn("HKJC v6.4 無洩漏歷史回測報告", txt)
+        self.assertIn("勝率校準區間", txt)
+        self.assertIn("逐場明細", txt)
 
 
 if __name__ == "__main__":

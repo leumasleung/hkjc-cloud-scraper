@@ -228,6 +228,12 @@ def cmd_dossier(args: argparse.Namespace) -> None:
                 f"望空優選:{'、'.join(ps.get('best_clean_trips') or []) or '無'}"
                 + (f" | MC-EV:{ev_txt}" if ev_txt else "")
             )
+        if r.get("scratched_runners"):
+            scr_txt = "、".join(
+                f"#{s.get('no')}{s.get('name')}({s.get('draw')}檔·{s.get('reason','')})"
+                for s in r["scratched_runners"]
+            )
+            print(f"SCRATCHED: {scr_txt}")
         for h in r.get("runners") or []:
             b = h.get("gemini_brief") or {}
             print(
@@ -244,8 +250,10 @@ def cmd_dossier(args: argparse.Namespace) -> None:
                     f"MC W:{tp.get('mc_win_pct','-')}% Q:{tp.get('mc_top2_pct','-')}% P:{tp.get('mc_top3_pct','-')}% ({tp.get('tactic','')})"
                 )
             print(f"   Recs: {b.get('records', '-')}")
-            if b.get("special_factors") or b.get("vet_summary"):
-                print(f"   Spec/Vet: {b.get('special_factors', '')} | {b.get('vet_summary', '')}")
+            spec_txt = (b.get("special_factors") or "").strip()
+            vet_txt = (h.get("vet_note") or b.get("vet_summary") or "").strip()
+            if spec_txt or vet_txt:
+                print(f"   Spec/Vet: {spec_txt} | {vet_txt}")
             for ru in (b.get("runs") or [])[:3]:
                 print(f"   Run: {ru}")
             for tr in (b.get("trials") or [])[:1]:
@@ -259,20 +267,33 @@ def cmd_postmortem(args: argparse.Namespace) -> None:
     print(f"賽日：{meta.get('race_date')} | 覆盤狀態：{json.dumps(meta.get('track_bias'), ensure_ascii=False)}")
     for r in data.get("races") or []:
         rows = []
-        for h in r.get("runners") or []:
-            runs = (h.get("gemini_brief") or {}).get("runs") or []
-            today_run = next((x for x in runs if str(x).startswith(rdate_ymd)), None)
-            if today_run:
-                m_pos = re.search(r"名次:0?(\d+)", today_run)
-                pos = int(m_pos.group(1)) if m_pos else 99
-                m_w = re.search(r"獨贏:([^\s]+)", today_run)
-                m_rp = re.search(r"走位:(.+?)\s+時間:", today_run)
-                m_l4 = re.search(r"末400:([^\s]+)", today_run)
+        off_res = r.get("official_result") or []
+        if off_res:
+            for item in sorted(off_res, key=lambda x: x.get("pos", 99))[:4]:
+                pos = item.get("pos", 99)
+                l4_raw = str(item.get("last_400") or "-")
+                l4_disp = f"{l4_raw}s" if (l4_raw not in ("", "-") and not l4_raw.endswith("s")) else l4_raw
                 rows.append((
                     pos,
-                    f"{pos}名:#{h.get('no')}{h.get('name')}({h.get('draw')}檔/W:{m_w.group(1) if m_w else '-'}/"
-                    f"走:{m_rp.group(1) if m_rp else '-'}/{m_l4.group(1) if m_l4 else '-'})",
+                    f"{pos}名:#{item.get('no')}{item.get('name')}({item.get('draw')}檔/W:{item.get('win_odds') or '-'}/"
+                    f"走:{item.get('running_pos') or '-'}/{l4_disp})",
                 ))
+        else:
+            # 向下相容舊版 dashboard_data.json
+            for h in r.get("runners") or []:
+                runs = (h.get("gemini_brief") or {}).get("runs") or []
+                today_run = next((x for x in runs if str(x).startswith(rdate_ymd)), None)
+                if today_run:
+                    m_pos = re.search(r"名次:0?(\d+)", today_run)
+                    pos = int(m_pos.group(1)) if m_pos else 99
+                    m_w = re.search(r"獨贏:([^\s]+)", today_run)
+                    m_rp = re.search(r"走位:(.+?)\s+時間:", today_run)
+                    m_l4 = re.search(r"末400:([^\s]+)", today_run)
+                    rows.append((
+                        pos,
+                        f"{pos}名:#{h.get('no')}{h.get('name')}({h.get('draw')}檔/W:{m_w.group(1) if m_w else '-'}/"
+                        f"走:{m_rp.group(1) if m_rp else '-'}/{m_l4.group(1) if m_l4 else '-'})",
+                    ))
         rows.sort(key=lambda x: x[0])
         top4 = " | ".join(x[1] for x in rows[:4]) or "尚無當日完場賽果"
         print(f"=== R{r.get('race_no')} ({r.get('course')} {r.get('distance')}m {r.get('race_class')}) ===")
