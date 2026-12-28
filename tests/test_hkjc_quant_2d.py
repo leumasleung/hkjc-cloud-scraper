@@ -628,6 +628,140 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertEqual(pe["status"], "PASS")
         self.assertIn("第五班強制", pe["status_label"])
 
+    def test_sha_tin_long_run_outer_draw_tucks_in_no_100pct_wide_illusion(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        # 設 #2 為 10 檔跟前馬，並確保內側有至少 2 匹領放/跟前快馬 (#1, #3, #7)
+        for c in r_cards:
+            c["馬場欄位"] = 'ST (草地"A"賽道)'
+            c["途程"] = "1400"
+            c["班次"] = "第三班"
+        r_cards[1]["原排檔"] = "10"
+        r_cards[1]["實質檔位"] = "10"
+        for rr in runs_by_hid[r_cards[0]["horse_id"]]:
+            rr["沿途走位"] = "1 1 1 2"
+        for rr in runs_by_hid[r_cards[2]["horse_id"]]:
+            rr["沿途走位"] = "2 2 2 1"
+        for rr in runs_by_hid[r_cards[6]["horse_id"]]:
+            rr["沿途走位"] = "2 3 3 2"
+        for rr in runs_by_hid[r_cards[1]["horse_id"]]:
+            rr["沿途走位"] = "3 3 2 2"
+
+        st_res = analyze_race_quant(11, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        st_h2 = next(x for x in st_res["ranked_runners"] if x["hno"] == "2")
+        self.assertLess(st_h2["trip_sim"]["wide_trip_pct"], 65.0)
+
+        # 驗證名義網格仍然互斥
+        geom_st = parse_rail_geometry('ST (草地"A"賽道)', "", 1400)
+        rs_list = [
+            {"hno": x["hno"], "draw": x["draw"], "style": x["style"]["style"],
+             "avg_early_pos": x["style"]["avg_early_pos"], "avg_turn_pos": x["style"]["avg_turn_pos"],
+             "slow_gate_freq": x["style"]["slow_gate_freq"]}
+            for x in st_res["ranked_runners"]
+        ]
+        nom_grid = build_2d_positional_grid(rs_list, geom_st, 1400, st_res["pace_regime"])
+        slots = [(v["band_idx"], v["lane_slot"]) for v in nom_grid.values()]
+        self.assertEqual(len(slots), len(set(slots)), "ST 1400m nominal 2D grid must stay mutually exclusive")
+
+        # 對比跑馬地 C 欄 1200m 急彎：同配置外檔跟前馬應維持明顯較高之外疊率
+        for c in r_cards:
+            c["馬場欄位"] = 'HV (草地"C"賽道)'
+            c["途程"] = "1200"
+        hv_res = analyze_race_quant(11, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        hv_h2 = next(x for x in hv_res["ranked_runners"] if x["hno"] == "2")
+        self.assertGreater(hv_h2["trip_sim"]["wide_trip_pct"], st_h2["trip_sim"]["wide_trip_pct"])
+
+    def test_protest_demoted_incident_gets_strong_excuse_boost(self):
+        from hkjc_quant import classify_running_style_and_incidents
+
+        gear_dummy = {"speed_catalyst": False, "relax_catalyst": False, "tt_catalyst": False, "note": ""}
+        runs = [{
+            "場次": "257",
+            "途程": "1400",
+            "名次": "02",
+            "沿途走位": "4 4 3 2",
+            "競賽事件/備註": "「星月飛雲」(K363) 因抗議成立而被貶為亞軍",
+        }]
+        info = classify_running_style_and_incidents(runs, gear_dummy, 1400)
+        self.assertTrue(info["protest_demoted"])
+        self.assertTrue(info["excused_recent"])
+        self.assertIn("抗議被貶", info["excuse_note"])
+
+        # 同條件兩匹馬：#1 抗議被貶 vs #2 正常亞軍，#1 應獲得更強末段修正 (-0.14s)
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        for c in (r_cards[0], r_cards[1]):
+            c["負磅"] = "125"
+            c["騎師"] = "潘頓"
+            c["騎師親試"] = "是"
+        r_cards[0]["原排檔"] = "5"
+        r_cards[0]["實質檔位"] = "5"
+        r_cards[1]["原排檔"] = "6"
+        r_cards[1]["實質檔位"] = "6"
+        for hid in (r_cards[0]["horse_id"], r_cards[1]["horse_id"]):
+            runs_by_hid[hid] = [
+                {
+                    "horse_id": hid, "場次": "257", "馬場跑道": '沙田草地"A"', "途程": "1400",
+                    "班次": "第三班", "掛牌": "好", "名次": "02", "實際負磅": "125",
+                    "沿途走位": "4 4 3 2", "完成時間": "1.22.25", "完賽秒數": "82.25",
+                    "末400秒數": "23.20", "餘勢加速差": "0.35", "同場末400排名": "3",
+                    "配備": "B", "競賽事件/備註": "無特別報告。",
+                }
+            ]
+        runs_by_hid[r_cards[0]["horse_id"]][0]["競賽事件/備註"] = "「星月飛雲」(K363) 因抗議成立而被貶為亞軍"
+        for c in r_cards:
+            c["馬場欄位"] = 'ST (草地"A"賽道)'
+            c["途程"] = "1400"
+            c["班次"] = "第三班"
+        odds_row["獨贏賠率(WIN)"] = "1:7.0 | 2:7.0 | 3:5.0 | 4:10.0 | 5:6.0 | 6:12.0 | 7:8.0 | 8:18.0"
+
+        res = analyze_race_quant(11, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        h1 = next(x for x in res["ranked_runners"] if x["hno"] == "1")
+        h2 = next(x for x in res["ranked_runners"] if x["hno"] == "2")
+        self.assertTrue(any("抗議被貶" in hl for hl in h1["highlights"]))
+        self.assertFalse(any("抗議被貶" in hl for hl in h2["highlights"]))
+        self.assertLess(h1["adj_last400"], h2["adj_last400"])
+        self.assertAlmostEqual(h2["adj_last400"] - h1["adj_last400"], 0.14, delta=0.02)
+
+    def test_tiered_steamer_bonus_caps_longshot_noise(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        # 令 #1, #2, #3 條件盡量相同，僅賠率分別為 6.8x, 16.0x, 27.0x 且全數標示落飛
+        for idx in (0, 1, 2):
+            c = r_cards[idx]
+            c["負磅"] = "125"
+            c["騎師"] = "潘頓"
+            c["騎師親試"] = "是"
+            c["原排檔"] = str(idx + 3)
+            c["實質檔位"] = str(idx + 3)
+            hid = c["horse_id"]
+            runs_by_hid[hid] = [
+                {
+                    "horse_id": hid, "場次": "200", "馬場跑道": '沙田草地"A"', "途程": "1400",
+                    "班次": "第三班", "掛牌": "好", "名次": "04", "實際負磅": "125",
+                    "沿途走位": "5 5 5 4", "完成時間": "1.22.50", "完賽秒數": "82.50",
+                    "末400秒數": "23.20", "餘勢加速差": "0.40", "同場末400排名": "4",
+                    "配備": "B", "競賽事件/備註": "無特別報告。",
+                }
+            ]
+        for c in r_cards:
+            c["馬場欄位"] = 'ST (草地"A"賽道)'
+            c["途程"] = "1400"
+            c["班次"] = "第三班"
+        odds_row["獨贏賠率(WIN)"] = "1:6.8 | 2:16.0 | 3:27.0 | 4:5.0 | 5:8.0 | 6:10.0 | 7:12.0 | 8:20.0"
+        odds_row["熱門變動與落飛提示"] = (
+            "🔥累積落飛:1號(開盤14.0→6.8, -51%) | "
+            "🔥累積落飛:2號(開盤40.0→16.0, -60%) | "
+            "🔥累積落飛:3號(開盤54.0→27.0, -50%)"
+        )
+
+        res = analyze_race_quant(11, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        h1 = next(x for x in res["ranked_runners"] if x["hno"] == "1")
+        h2 = next(x for x in res["ranked_runners"] if x["hno"] == "2")
+        h3 = next(x for x in res["ranked_runners"] if x["hno"] == "3")
+        self.assertTrue(any("臨場真錢落飛支持" in hl for hl in h1["highlights"]))
+        self.assertTrue(any("次冷落飛留意" in hl for hl in h2["highlights"]))
+        self.assertFalse(any("落飛" in hl for hl in h3["highlights"]))
+        self.assertLess(h1["adj_last400"], h2["adj_last400"])
+        self.assertLess(h2["adj_last400"], h3["adj_last400"])
+
 
 if __name__ == "__main__":
     unittest.main()

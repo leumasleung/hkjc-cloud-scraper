@@ -483,6 +483,7 @@ def classify_running_style_and_incidents(h_runs: list[dict], gear_info: dict, di
     slow_gate_cnt = 0
     excused_recent = False
     excuse_note = ""
+    protest_demoted = False
 
     recent = h_runs[:5]
     for idx, r in enumerate(recent):
@@ -498,18 +499,30 @@ def classify_running_style_and_incidents(h_runs: list[dict], gear_info: dict, di
         inc = str(r.get("競賽事件/備註", ""))
         if any(k in inc for k in ("慢閘", "出閘緩慢", "出閘笨拙", "躍出時失地", "失地甚多")):
             slow_gate_cnt += 1
-        if idx <= 1 and any(
-            k in inc
-            for k in (
-                "受困", "未能望空", "勒避", "收慢避開", "走外疊", "沒有遮擋", "受阻",
-                "失蹄", "嚴重失蹄", "失去平衡", "嚴重擠迫", "大力觸碰", "受擠碰",
-            )
-        ):
+        if idx <= 1:
             plc = safe_int(re.sub(r"[^\d]", "", str(r.get("名次", ""))), 99)
-            if plc and 2 <= plc <= 10:
+            if (
+                plc
+                and 2 <= plc <= 5
+                and any(
+                    k in inc
+                    for k in ("抗議成立", "被貶為", "名次被貶", "裁定負於", "率先衝線", "率先過終點")
+                )
+            ):
+                protest_demoted = True
                 excused_recent = True
-                if not excuse_note:
-                    excuse_note = f"近仗受阻/失蹄可平反(*{r.get('場次', '')}場:{inc[:28]})"
+                excuse_note = f"近仗率先過終點惟抗議被貶(*{r.get('場次', '')}場:{inc[:26]})"
+            elif any(
+                k in inc
+                for k in (
+                    "受困", "未能望空", "勒避", "收慢避開", "走外疊", "沒有遮擋", "受阻",
+                    "失蹄", "嚴重失蹄", "失去平衡", "嚴重擠迫", "大力觸碰", "受擠碰",
+                )
+            ):
+                if plc and 2 <= plc <= 10:
+                    excused_recent = True
+                    if not excuse_note:
+                        excuse_note = f"近仗受阻/失蹄可平反(*{r.get('場次', '')}場:{inc[:28]})"
 
     if early_positions:
         w_sum = sum(w for _, w in early_positions)
@@ -540,6 +553,7 @@ def classify_running_style_and_incidents(h_runs: list[dict], gear_info: dict, di
         "avg_turn_pos": round(avg_turn, 2),
         "slow_gate_freq": round(slow_gate_cnt / len(recent), 2) if recent else 0.0,
         "excused_recent": excused_recent,
+        "protest_demoted": protest_demoted,
         "excuse_note": excuse_note,
         "is_unraced": len(h_runs) == 0,
     }
@@ -870,6 +884,7 @@ def build_2d_positional_grid(
     pace_regime: str,
     early_jitters: dict[str, float] | None = None,
     pref_lane_overrides: dict[str, int] | None = None,
+    tuck_in_map: dict[str, bool] | None = None,
 ) -> dict[str, dict]:
     """建構全場互斥 2D 佔位網格 (縱向馬位 band × 橫向疊數 lane 1..4) 並偵測前車與封鎖鄰馬。"""
     venue_type = geom["venue_type"]
@@ -942,7 +957,11 @@ def build_2d_positional_grid(
             assigned_lane = float(round(lane, 2))
             occupied[(band_idx, lane_slot)] = hno
         else:
-            long_run_to_turn = dist in (1400, 1600) or (venue_type == "HV_TURF" and dist == 1800)
+            long_run_to_turn = (
+                (venue_type == "ST_TURF" and dist in (1400, 1600, 1800, 2000))
+                or (venue_type == "HV_TURF" and dist == 1800)
+            )
+            allow_tuck = tuck_in_map.get(hno, False) if tuck_in_map is not None else long_run_to_turn
             if pref_lane_overrides and hno in pref_lane_overrides:
                 pref = max(1, min(4, int(pref_lane_overrides[hno])))
             elif p_idx == 0 or (st_name == "領放" and inner_faster_cnt == 0):
@@ -953,7 +972,7 @@ def build_2d_positional_grid(
                 elif inner_faster_cnt == 1:
                     pref = 2
                 else:
-                    pref = 2 if long_run_to_turn else 3
+                    pref = 2 if (long_run_to_turn or allow_tuck) else 3
                 if venue_type == "ST_AWT" and d >= 6 and pref == 1 and inner_faster_cnt >= 1:
                     pref = 2
             else:
@@ -962,7 +981,7 @@ def build_2d_positional_grid(
                 elif d <= 8:
                     pref = 2
                 else:
-                    pref = 2 if p_idx >= 5 else 3
+                    pref = 2 if (p_idx >= 5 or long_run_to_turn or allow_tuck) else 3
                 if venue_type == "ST_AWT" and d >= 6 and pref == 1:
                     pref = 2
 
@@ -970,9 +989,16 @@ def build_2d_positional_grid(
             if (band_idx, pref) not in occupied:
                 assigned_slot = pref
             else:
-                # 優先向右/外尋找空位，若屬居中/後追原定3疊亦嘗試向內切入遮擋
-                if pref >= 3 and st_name in ("居中", "後追") and (band_idx, pref - 1) not in occupied:
+                can_slide_in = (
+                    (pref >= 3 and (st_name in ("居中", "後追") or allow_tuck))
+                    or (pref == 2 and allow_tuck and not (venue_type == "ST_AWT" and d >= 6))
+                )
+                if can_slide_in and (band_idx, pref - 1) not in occupied:
                     assigned_slot = pref - 1
+                elif allow_tuck and pref >= 2 and (band_idx + 1, 2) not in occupied:
+                    band_idx = band_idx + 1
+                    pos_400m = round(max(pos_400m + 0.55, band_idx * 1.15 - 0.15), 2)
+                    assigned_slot = 2
                 else:
                     for cand in range(pref + 1, 5):
                         if (band_idx, cand) not in occupied:
@@ -1245,6 +1271,19 @@ def run_monte_carlo_sim(
 
     is_st_1000 = geom["venue_type"] == "ST_TURF" and dist == 1000
     is_st_long_straight = geom["venue_type"] in ("ST_TURF", "ST_AWT")
+    venue_type_mc = geom["venue_type"]
+    if venue_type_mc == "ST_TURF" and dist in (1400, 1600, 1800, 2000):
+        base_tuck_prob = 0.72
+    elif (venue_type_mc == "ST_TURF" and dist == 1200 and geom.get("width_m", 24.0) >= 26.0) or (
+        venue_type_mc == "ST_AWT" and dist in (1650, 1800)
+    ):
+        base_tuck_prob = 0.55
+    elif (venue_type_mc == "ST_TURF" and dist == 1200) or (venue_type_mc == "ST_AWT" and dist == 1200) or (
+        venue_type_mc == "HV_TURF" and dist == 1800
+    ):
+        base_tuck_prob = 0.42
+    else:
+        base_tuck_prob = 0.25
     runners_by_hno = {rs["hno"]: rs for rs in runners_state}
 
     win_cnt = {rs["hno"]: 0 for rs in runners_state}
@@ -1272,6 +1311,7 @@ def run_monte_carlo_sim(
                 break
 
         early_jitters: dict[str, float] = {}
+        tuck_in_map: dict[str, bool] = {}
         for rs in runners_state:
             hno = rs["hno"]
             j = rng.gauss(0.0, 0.65)
@@ -1279,6 +1319,11 @@ def run_monte_carlo_sim(
             if sg > 0 and rng.random() < (sg * 0.75):
                 j += rng.uniform(1.6, 2.8)
             early_jitters[hno] = j
+            if pref_lane_overrides and pref_lane_overrides.get(hno, 0) >= 3:
+                tuck_in_map[hno] = False
+            else:
+                p_tuck = min(0.85, base_tuck_prob + (0.10 if rs["style"] in ("居中", "後追") else 0.0))
+                tuck_in_map[hno] = rng.random() < p_tuck
 
         grid_map = build_2d_positional_grid(
             runners_state,
@@ -1287,6 +1332,7 @@ def run_monte_carlo_sim(
             t_pace,
             early_jitters=early_jitters,
             pref_lane_overrides=pref_lane_overrides,
+            tuck_in_map=tuck_in_map,
         )
 
         # 步速與個人波動影響末 400m（嚴防與 base_adj_map 重複疊加單騎紅利）
@@ -1665,7 +1711,10 @@ def analyze_race_quant(
             adj -= 0.07 if (r["gear"]["speed_catalyst"] or r["gear"]["relax_catalyst"]) else 0.03
             highlights.append(r["gear"]["note"])
 
-        if r["style"]["excused_recent"]:
+        if r["style"].get("protest_demoted"):
+            adj -= 0.14
+            highlights.append(r["style"]["excuse_note"])
+        elif r["style"]["excused_recent"]:
             adj -= 0.10
             highlights.append(r["style"]["excuse_note"])
 
@@ -1674,11 +1723,19 @@ def analyze_race_quant(
             adj += 0.09
             risks.append(f"獸醫紀錄留意({vet_txt[:22]})")
 
+        w_odd = r["win_odds"]
         if r["is_steamer"]:
-            adj -= 0.11
-            highlights.append("臨場真錢落飛支持")
+            if w_odd is None or w_odd <= 12.0:
+                adj -= 0.11
+                lbl_w = f"({w_odd:.1f}x)" if w_odd is not None else ""
+                highlights.append(f"臨場真錢落飛支持{lbl_w}")
+            elif w_odd <= 18.0:
+                adj -= 0.05
+                highlights.append(f"次冷落飛留意({w_odd:.1f}x·防早盤雜訊)")
+            else:
+                adj -= 0.02
         elif r["is_drifter"]:
-            adj += 0.05
+            adj += 0.06 if (w_odd is not None and w_odd <= 10.0) else 0.04
 
         # 6) 步速錯配紅利 / 懲罰（依沙田長直路 vs 跑馬地短直路分流，且初升班／清勁風無遮擋領放不送紅利）
         is_st_venue = venue_type in ("ST_TURF", "ST_AWT")
