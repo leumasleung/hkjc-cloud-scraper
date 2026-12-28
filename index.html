@@ -1757,18 +1757,18 @@
       });
     }
 
+    function getEffectiveRank(h, simByNo = null) {
+      const r = Number(h && h.ai_win_rank);
+      if (Number.isFinite(r) && r > 0) return r;
+      const s = (simByNo && simByNo[h.no]) || (h && h.sim_400m);
+      if (s && Number.isFinite(Number(s.sim_rank))) return Number(s.sim_rank);
+      return 999;
+    }
+
     function renderRunnerRowsHtml(race) {
       const pairs = ensureRaceSimData(race);
       const simByNo = {};
       pairs.forEach(p => { simByNo[p.runner.no] = p.sim; });
-
-      const getEffectiveRank = (h) => {
-        const r = Number(h.ai_win_rank);
-        if (Number.isFinite(r) && r > 0) return r;
-        const s = simByNo[h.no];
-        if (s && Number.isFinite(Number(s.sim_rank))) return Number(s.sim_rank);
-        return 999;
-      };
 
       const getEffectiveProb = (h) => {
         const p = Number(h.ai_win_prob);
@@ -1789,8 +1789,8 @@
 
       if (runnerSortBy === 'prob') {
         list.sort((a, b) => {
-          const ra = getEffectiveRank(a);
-          const rb = getEffectiveRank(b);
+          const ra = getEffectiveRank(a, simByNo);
+          const rb = getEffectiveRank(b, simByNo);
           if (ra !== rb) return ra - rb;
           const pa = getEffectiveProb(a);
           const pb = getEffectiveProb(b);
@@ -1836,7 +1836,7 @@
              <div style="font-size:0.74rem;color:var(--text-subtle);">末段 ${sim.v1_kmh}→${sim.v2_kmh} km/h</div>${tpHtml}`
           : (tpHtml || '-');
 
-        const aiRank = getEffectiveRank(h);
+        const aiRank = getEffectiveRank(h, simByNo);
         const aiProb = getEffectiveProb(h);
         const probBarW = aiProb > 0 ? Math.min(100, Math.round(aiProb * 2.5)) : 0;
         const rankColor = aiRank === 1 ? '#059669' : (aiRank <= 3 ? 'var(--accent)' : 'var(--text-muted)');

@@ -1483,11 +1483,57 @@ class TestHkjcQuant2D(unittest.TestCase):
             self.assertEqual(sent_inputs["race_date"], "2026/12/26")
 
     def test_polish4_index_html_has_official_result_and_scratched_banners(self):
+        import shutil
+        import subprocess
         from pathlib import Path
 
         html = Path("index.html").read_text(encoding="utf-8")
         for token in ("renderOfficialResultBanner", "renderScratchedBanner", "official_result", "scratched_runners"):
             self.assertIn(token, html)
+        idx_fn = html.find("function getEffectiveRank(")
+        idx_rows = html.find("function renderRunnerRowsHtml(")
+        self.assertGreater(idx_fn, 0, "getEffectiveRank must be a top-level function")
+        self.assertLess(idx_fn, idx_rows, "getEffectiveRank must be defined outside/before renderRunnerRowsHtml")
+        self.assertNotIn("const getEffectiveRank =", html)
+
+        if shutil.which("node"):
+            js_test = r"""
+const fs = require('fs');
+const vm = require('vm');
+const html = fs.readFileSync('index.html', 'utf8');
+const code = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).filter(s => s.trim()).join('\n;\n');
+const noop = () => ({ innerHTML: '', textContent: '', style: {}, className: '', classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} }, addEventListener(){}, querySelector(){return noop();}, querySelectorAll(){return [];}, getContext(){return new Proxy({}, { get: () => () => {} });}, getBoundingClientRect(){return {width:800,height:360};} });
+const ctx = {
+  console, document: { getElementById: noop, querySelector: noop, querySelectorAll: () => [], createElement: noop, addEventListener(){}, body: noop() },
+  window: { devicePixelRatio: 1, innerWidth: 1280, addEventListener(){}, matchMedia: () => ({ matches: false, addEventListener(){} }) },
+  localStorage: { getItem: () => null, setItem(){}, removeItem(){} },
+  navigator: { clipboard: { writeText: async () => {} } },
+  fetch: async () => ({ ok: false }),
+  requestAnimationFrame: () => 0, cancelAnimationFrame(){}, setTimeout: () => 0, clearTimeout(){},
+  Math, Date, JSON, Number, String, Boolean, Array, Object, Set, Map, RegExp, Error, parseFloat, parseInt, isFinite, isNaN,
+};
+ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(code, ctx);
+const sampleRace = {
+  race_no: 1, status: 'MICRO', bet_combo: '連贏Q 1號甲 - 2號乙 (實賠 9.0 倍)',
+  runners: [
+    { no: 1, name: '甲', draw: 1, ai_win_rank: 1, ai_win_prob: 25, role_tag: '主膽' },
+    { no: 2, name: '乙', draw: 2, ai_win_rank: 2, ai_win_prob: 18, role_tag: '配腳' },
+  ],
+  official_result: [
+    { pos: 1, no: 1, name: '甲', draw: 1, win_odds: '3.2' },
+    { pos: 2, no: 2, name: '乙', draw: 2, win_odds: '5.5' },
+  ],
+  scratched_runners: [{ no: 3, name: '丙', draw: 3, reason: '退出' }],
+};
+const off = ctx.renderOfficialResultBanner(sampleRace);
+const scr = ctx.renderScratchedBanner(sampleRace);
+if (!off.includes('官方頭四名') || !off.includes('命中連贏 Q')) throw new Error('Bad official banner: ' + off);
+if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr);
+"""
+            res = subprocess.run(["node", "-e", js_test], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, f"Node smoke test failed: {res.stderr}\n{res.stdout}")
 
     def test_backtest_market_odds_str_key_and_workflow_wiring(self):
         from pathlib import Path
