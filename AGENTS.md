@@ -8,7 +8,7 @@
 2. **雲端馬會爬蟲**：`scraper.py`（抓取排位 PDF、晨操、馬匹檔案、往績、試閘、過濾圖例後的真實風速與雙軌掛牌、開盤 `OPEN` + 即時 `LATEST` 賠率矩陣、以及賽中即時完場賽果）。
 3. **單一真實雲端資料庫**：Google Sheets《HKJC賽馬資料庫》（9 張工作表：8 張輸入表共 139 欄 + `AI場次分析建議` 輸出表 18 欄）。
 4. **雲端量化與 Gemini AI 引擎**：
-   - `hkjc_quant.py`：確定性 Python 物理與量化模組（見習減磅真實 `+-磅`、萬用戰績解析、跑法與 `400m馬位`、步速標準化 `Base_Last400`、`T_total` 物理公式、Softmax `100%` 勝率、`QIN_ALL`/`QPL_ALL` 實賠檢核、單邊檔位集中自檢）。
+   - `hkjc_quant.py`：確定性 Python 物理與量化模組（見習減磅真實 `+-磅`、萬用戰績解析、跑法與 `400m馬位`、步速標準化 `Base_Last400`、`T_total` 物理公式、Softmax `0.42` + `45%/55%` 市場先驗校準 `100%` 勝率、`QIN_ALL`/`QPL_ALL` 實賠檢核、單邊檔位集中自檢）。
    - `cloud_ai_analyst.py`：直讀全量 9 表（免 Google Drive `.xlsx` 中轉），自動執行 **場中滾動覆盤（⚪/🟡/🔴 寫入 `賽後覆盤與跑道狀態`）** 與 **免費 Gemini API 18 欄深度分析（寫入 `AI場次分析建議`，已完賽場次自動鎖定不覆寫）**。
 5. **雲端前端與模擬器**：`build_dashboard.py` 產出 `dashboard_data.json` 自動推送至 GitHub Pages（`index.html`）。
 
@@ -40,7 +40,11 @@
    python3 scripts/cloud_dispatch.py trigger --mode postrace --wait
    python3 scripts/cloud_dispatch.py postmortem
    ```
-5. **投注風格偏好（必守）**：
+5. **一鍵無洩漏歷史回測與校準回歸對照**：
+   ```bash
+   python3 scripts/cloud_dispatch.py trigger --mode backtest --wait
+   ```
+6. **投注風格偏好（必守）**：
    - `🟢 ACTION`：值搏且較高命中率的 **3 馬複式互串連贏 Q（共 3 注）**，均價宜在 10.5–65 倍甜區（單注 >= 5.5 倍），勿選三匹百倍空氣冷。
    - `🟡 MICRO`：若 3 馬互串過熱或屬次級錯配，選 **1–2 注精選小注**（如 `1膽拖2腳 2注Q`、`半冷單W ＋ 位置PQ`），多注間以 ` ＋ ` 分隔。
    - `🔴 PASS`：同場 `>= 4` 匹初出馬黑盒局或無值搏空間時嚴守 0 注。
