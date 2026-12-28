@@ -157,6 +157,7 @@ def evaluate_backtest_dataset(
     all_sheets: dict[str, list[dict]],
     dates: list[str] | None = None,
     use_inday_bias: bool = True,
+    quant_opts: dict | None = None,
 ) -> dict:
     """對多日賽事資料執行嚴格無洩漏量化回測，回傳命中率、實賠 ROI、校準度與分組明細。"""
     card_rows = all_sheets.get("當日排位與晨操") or []
@@ -286,6 +287,7 @@ def evaluate_backtest_dataset(
                 odds_row=o_row,
                 postmortem_rows=pm_rows,
                 target_date=d,
+                quant_opts=quant_opts,
             )
 
             off_sorted = sorted(official_by_rno[rno], key=lambda x: x["_plc"])
@@ -442,15 +444,21 @@ def evaluate_backtest_dataset(
     summary["market_log_loss"] = round(mkt_logloss / mkt_runners_eval, 5) if mkt_runners_eval else 0.0
 
     calibration = []
+    ece_sum = 0.0
     for lbl, _, _ in CALIBRATION_BUCKETS:
         c = cal_acc[lbl]
         cnt = c["count"]
+        avg_p = (c["sum_pred"] / cnt) * 100.0 if cnt else 0.0
+        act_p = (c["sum_actual"] / cnt) * 100.0 if cnt else 0.0
+        if cnt and total_runners_eval:
+            ece_sum += (cnt / total_runners_eval) * abs(avg_p - act_p)
         calibration.append({
             "bucket": lbl,
             "count": cnt,
-            "avg_pred_pct": round((c["sum_pred"] / cnt) * 100.0, 2) if cnt else 0.0,
-            "actual_win_pct": round((c["sum_actual"] / cnt) * 100.0, 2) if cnt else 0.0,
+            "avg_pred_pct": round(avg_p, 2),
+            "actual_win_pct": round(act_p, 2),
         })
+    summary["calibration_ece_pct"] = round(ece_sum, 3)
 
     return {
         "dates": sorted(date_acc.keys()),
@@ -535,12 +543,143 @@ def format_backtest_report(report: dict, verbose: bool = False) -> str:
     return "\n".join(lines)
 
 
+ABLATION_PRESETS: list[tuple[str, bool, dict]] = [
+    ("BASE", True, {}),
+    ("NO_BIAS", False, {}),
+    ("A1a_TEMP", True, {"softmax_temp": 0.46, "prob_gamma": 0.90}),
+    ("A1b_BLEND", True, {"softmax_temp": 0.42, "phys_market_weight": 0.45}),
+    ("A1_POOL", True, {"pool_v2": True}),
+    ("A2a_ST_DAMP", True, {"bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.30, "ST_AWT": 0.40}}),
+    ("A2b_HV_ONLY", True, {"bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.0, "ST_AWT": 0.0}}),
+    ("B1_RECENCY", True, {"recency_decay": 0.78}),
+    ("B2_FORM", True, {"enable_b2_form": True}),
+    (
+        "COMBO_A",
+        True,
+        {
+            "softmax_temp": 0.46,
+            "prob_gamma": 0.90,
+            "pool_v2": True,
+            "bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.30, "ST_AWT": 0.40},
+        },
+    ),
+    (
+        "COMBO_AB_TEMP",
+        True,
+        {
+            "softmax_temp": 0.46,
+            "prob_gamma": 0.90,
+            "pool_v2": True,
+            "bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.30, "ST_AWT": 0.40},
+            "recency_decay": 0.78,
+            "enable_b2_form": True,
+        },
+    ),
+    (
+        "COMBO_AB_BLEND",
+        True,
+        {
+            "softmax_temp": 0.42,
+            "phys_market_weight": 0.45,
+            "pool_v2": True,
+            "bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.30, "ST_AWT": 0.40},
+            "recency_decay": 0.78,
+            "enable_b2_form": True,
+        },
+    ),
+]
+
+
+def run_ablation_suite(
+    all_sheets: dict[str, list[dict]],
+    dates: list[str] | None = None,
+) -> list[dict]:
+    results: list[dict] = []
+    for name, use_bias, opts in ABLATION_PRESETS:
+        rep = evaluate_backtest_dataset(
+            all_sheets,
+            dates=dates,
+            use_inday_bias=use_bias,
+            quant_opts=opts or None,
+        )
+        results.append({
+            "name": name,
+            "use_inday_bias": use_bias,
+            "quant_opts": dict(opts),
+            "report": rep,
+        })
+    return results
+
+
+def format_ablation_table(results: list[dict]) -> str:
+    if not results:
+        return "無消融實驗結果。"
+    base_rep = next((r["report"] for r in results if r["name"] == "BASE"), results[0]["report"])
+    bs = base_rep["summary"]
+    base_brier = bs["brier_score"]
+    base_ll = bs["log_loss"]
+
+    lines = [
+        "=" * 116,
+        f"🧪 HKJC v6.4 A+B 消融矩陣回測（賽日：{len(base_rep['dates'])}｜總場：{bs['total_races']}｜"
+        f"Market Brier={bs['market_brier_score']:.5f} / LL={bs['market_log_loss']:.5f}）",
+        "=" * 116,
+        f"{'Preset':<15} | {'T1%':>5} | {'T3W%':>5} | {'T3Q%':>5} | {'Brier (Δ)':>17} | {'LogLoss (Δ)':>17} | "
+        f"{'ECE%':>5} | {'ACT(場/ROI)':>13} | {'MIC(場/ROI)':>13} | {'投入/淨利/ROI':>18}",
+        "-" * 116,
+    ]
+    for item in results:
+        r = item["report"]
+        s = r["summary"]
+        act = r["status_stats"].get("ACTION", {})
+        mic = r["status_stats"].get("MICRO", {})
+        db = s["brier_score"] - base_brier
+        dl = s["log_loss"] - base_ll
+        act_str = f"{act.get('races', 0):2d}/{act.get('roi_pct', 0.0):+6.1f}%"
+        mic_str = f"{mic.get('races', 0):2d}/{mic.get('roi_pct', 0.0):+6.1f}%"
+        tot_str = f"{s['staked']:4.1f}/{s['net']:+5.1f}/{s['roi_pct']:+5.1f}%"
+        lines.append(
+            f"{item['name']:<15} | {s['top1_win_pct']:5.1f} | {s['top3_win_pct']:5.1f} | {s['top3_q_pct']:5.1f} | "
+            f"{s['brier_score']:.5f} ({db:+.5f}) | {s['log_loss']:.5f} ({dl:+.5f}) | "
+            f"{s.get('calibration_ece_pct', 0.0):5.2f} | {act_str:>13} | {mic_str:>13} | {tot_str:>18}"
+        )
+
+    best2 = sorted(results, key=lambda x: (x["report"]["summary"]["brier_score"], x["report"]["summary"]["log_loss"]))[:2]
+    lines.append("")
+    lines.append("【Brier 最佳 2 組 — 5 區間勝率校準表】")
+    for item in best2:
+        s = item["report"]["summary"]
+        lines.append(f"  ▸ {item['name']} (Brier={s['brier_score']:.5f} / LL={s['log_loss']:.5f} / ECE={s.get('calibration_ece_pct', 0.0):.2f}%)")
+        for b in item["report"]["calibration"]:
+            lines.append(f"    {b['bucket']:7s}: n={b['count']:3d} | 預測 {b['avg_pred_pct']:5.2f}% vs 實測 {b['actual_win_pct']:5.2f}%")
+
+    for target_name in ("A1_POOL", "COMBO_AB_TEMP"):
+        item = next((x for x in results if x["name"] == target_name), None)
+        if not item:
+            continue
+        r = item["report"]
+        lines.append("")
+        lines.append(f"【{target_name} 場地與班次分佈】")
+        surf_txt = " | ".join(
+            f"{k}:{st['races']}場 Q{st['top3_q_pct']:.1f}% ROI{st['roi_pct']:+.1f}%"
+            for k, st in r["surface_stats"].items()
+        )
+        cls_txt = " | ".join(
+            f"{k}:{st['races']}場 Q{st['top3_q_pct']:.1f}% ROI{st['roi_pct']:+.1f}%"
+            for k, st in r["class_stats"].items()
+        )
+        lines.append(f"  場地: {surf_txt}")
+        lines.append(f"  班次: {cls_txt}")
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="HKJC v6.4 無洩漏歷史回測與機率校準工具")
     parser.add_argument("--input", default="", help="離線 Sheets JSON 快照路徑（免 GCP 憑證）")
     parser.add_argument("--dump-sheets", default="", help="從 Google Sheets 下載並另存離線 JSON 快照")
     parser.add_argument("--dates", default="", help="指定賽日（逗號分隔，如 2026/12/23,2026/12/26）")
     parser.add_argument("--no-inday-bias", action="store_true", help="停用逐場漸進式場中滾動覆盤")
+    parser.add_argument("--ablation", action="store_true", help="執行 12 組 A+B 消融矩陣回測")
     parser.add_argument("--verbose", action="store_true", help="輸出逐場明細")
     parser.add_argument("--json-out", default="", help="將回測報告輸出至 JSON 檔案")
     args = parser.parse_args()
@@ -556,6 +695,16 @@ def main() -> None:
             print(f"已匯出離線快照：{out_path}")
 
     date_list = [x.strip() for x in args.dates.split(",") if x.strip()] if args.dates else None
+    if args.ablation:
+        ab_results = run_ablation_suite(all_sheets, dates=date_list)
+        print(format_ablation_table(ab_results))
+        if args.json_out:
+            out_p = Path(args.json_out)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(ab_results, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(f"已寫入消融實驗 JSON 報告：{out_p}")
+        return
+
     report = evaluate_backtest_dataset(
         all_sheets,
         dates=date_list,

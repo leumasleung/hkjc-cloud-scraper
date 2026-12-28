@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import hashlib
 import math
 import random
@@ -748,6 +749,19 @@ def parse_wind_environment(weather_row: dict, venue_type: str) -> dict:
     }
 
 
+def _days_between_dates(later_raw: Any, earlier_raw: Any) -> int | None:
+    d_later = norm_date(later_raw)
+    d_earlier = norm_date(earlier_raw)
+    if not d_later or not d_earlier:
+        return None
+    try:
+        dt_l = datetime.strptime(d_later, "%Y/%m/%d")
+        dt_e = datetime.strptime(d_earlier, "%Y/%m/%d")
+        return (dt_l - dt_e).days
+    except ValueError:
+        return None
+
+
 def compute_last400_profile(
     r_runs: list[dict],
     trials: list[dict],
@@ -758,10 +772,13 @@ def compute_last400_profile(
     dist: int,
     r_class: str,
     std_400: float,
+    target_date: str = "",
+    recency_decay: float | None = None,
 ) -> dict:
     """統計馬匹近仗尾400m平均秒數、平均速度(km/h)、步速標準化均速／峰值與波動度(std)。"""
     raw_samples: list[float] = []
     norm_samples: list[float] = []
+    sample_days_ago: list[int | None] = []
     best_time_ref = "未有同程完賽紀錄"
 
     for run in (r_runs or [])[:8]:
@@ -784,6 +801,7 @@ def compute_last400_profile(
 
         if l400 and 20.5 <= l400 <= 26.8:
             raw_samples.append(l400)
+            sample_days_ago.append(_days_between_dates(target_date, run.get("日期", "")) if target_date else None)
             run_std_sec, run_std_400 = resolve_race_standard(
                 std_lookup, r_trk_type, r_dist or dist, r_cls
             )
@@ -800,13 +818,28 @@ def compute_last400_profile(
     is_unraced = len(r_runs or []) == 0
     if norm_samples:
         raw_avg = sum(raw_samples) / len(raw_samples)
-        norm_avg = sum(norm_samples) / len(norm_samples)
-        norm_best = min(norm_samples)
-        base_last400 = (
-            norm_avg * 0.55 + norm_best * 0.45
-            if len(norm_samples) >= 2
-            else norm_avg
-        )
+        if recency_decay is not None and 0.0 < float(recency_decay) < 1.0:
+            decay = float(recency_decay)
+            weights = [
+                (decay ** i) * (0.75 if (sample_days_ago[i] is not None and sample_days_ago[i] > 180) else 1.0)
+                for i in range(len(norm_samples))
+            ]
+            w_sum = sum(weights) or 1.0
+            norm_avg = sum(w * s for w, s in zip(weights, norm_samples)) / w_sum
+            norm_best = min(norm_samples[:4])
+            base_last400 = (
+                norm_avg * 0.65 + norm_best * 0.35
+                if len(norm_samples) >= 2
+                else norm_avg
+            )
+        else:
+            norm_avg = sum(norm_samples) / len(norm_samples)
+            norm_best = min(norm_samples)
+            base_last400 = (
+                norm_avg * 0.55 + norm_best * 0.45
+                if len(norm_samples) >= 2
+                else norm_avg
+            )
         if len(norm_samples) >= 2:
             raw_std = stdev(norm_samples)
             last400_std = max(0.18, min(0.55, raw_std))
@@ -1315,6 +1348,7 @@ def run_monte_carlo_sim(
     n_trials: int = 300,
     pref_lane_overrides: dict[str, int] | None = None,
     lone_speed_mode: bool = False,
+    bias_scale: float = 1.0,
 ) -> dict:
     """執行確定性 300 次蒙地卡羅多步速劇本模擬，量化塞車風險率、外疊率、走多路耗時與配對機率。"""
     lane_sig = ",".join(f"{k}:{v}" for k, v in sorted((pref_lane_overrides or {}).items()))
@@ -1462,15 +1496,15 @@ def run_monte_carlo_sim(
             sum_traf_s[hno] += tr["traffic_delay"]
 
             bias_delta = 0.0
-            if bias_state.get("active"):
-                w_mult = 0.08 if bias_state.get("confidence") == "🔴" else 0.05
+            if bias_state.get("active") and bias_scale > 0.0:
+                w_mult = (0.08 if bias_state.get("confidence") == "🔴" else 0.05) * bias_scale
                 if not is_st_1000:
                     if bias_state.get("favor_outer") and tr["lane_fin"] >= 2.8:
                         bias_delta -= w_mult
                     elif bias_state.get("favor_inside") and tr["lane_fin"] <= 2.2:
                         bias_delta -= w_mult * 0.8
                     elif bias_state.get("favor_inside") and rs["draw"] >= 8 and rs.get("is_steamer"):
-                        bias_delta -= 0.04
+                        bias_delta -= 0.04 * bias_scale
                 if bias_state.get("favor_front") and rs["style"] in ("領放", "跟前"):
                     bias_delta -= w_mult * 0.7
                 elif bias_state.get("favor_closer") and rs["style"] in ("居中", "後追"):
@@ -1598,11 +1632,13 @@ def analyze_race_quant(
     postmortem_rows: list[dict],
     target_date: str,
     tactical_overrides: dict | None = None,
+    quant_opts: dict | None = None,
 ) -> dict:
     """對單一場次執行完整 v6.4 量化物理運算、勝率推導、實賠檢核與單邊檔位自檢。"""
     if not r_cards:
         raise ValueError(f"第 {race_no} 場無出賽排位資料")
 
+    opts = quant_opts or {}
     win_map = parse_odds_cell_map((odds_row or {}).get("獨贏賠率(WIN)", ""))
     active_cards, scratched_runners = filter_active_runners_and_recalc_draws(r_cards, win_map)
 
@@ -1613,6 +1649,8 @@ def analyze_race_quant(
 
     geom = parse_rail_geometry(course_label, weather_note, dist)
     venue_type = geom["venue_type"]
+    bias_scale_map = opts.get("bias_scale_map") or {}
+    bias_scale = float(bias_scale_map.get(venue_type, 1.0)) if isinstance(bias_scale_map, dict) else 1.0
     is_st_1000 = venue_type == "ST_TURF" and dist == 1000
 
     going = (
@@ -1757,6 +1795,8 @@ def analyze_race_quant(
         prof_stats = compute_last400_profile(
             r["runs"], r["trials"], r["card"], r["prof"],
             std_lookup, venue_type, dist, r_class, std_400,
+            target_date=target_date,
+            recency_decay=opts.get("recency_decay"),
         )
         profile_map[hno] = prof_stats
         base_last400 = prof_stats["base_last400"]
@@ -1923,6 +1963,33 @@ def analyze_race_quant(
             else:
                 risks.append(f"AI戰術:{tac_ov['note']}")
 
+        # 7b) [實驗B2] 零洩漏歇賽天數＋同騎／同騎練／同級別戰績（限幅 [-0.10, +0.10]）
+        if opts.get("enable_b2_form"):
+            b2_adj = 0.0
+            if target_date and r["runs"]:
+                days_since = _days_between_dates(target_date, r["runs"][0].get("日期", ""))
+                if days_since is not None:
+                    last_plc = safe_int(re.sub(r"[^\d]", "", str(r["runs"][0].get("名次", ""))))
+                    if days_since >= 90 and len(r["trials"]) == 0:
+                        b2_adj += 0.06
+                    elif days_since <= 10 and actual_wt >= 126:
+                        b2_adj += 0.04
+                    elif 14 <= days_since <= 35 and last_plc is not None and 1 <= last_plc <= 3:
+                        b2_adj -= 0.02
+            same_j = parse_record_stats(r["card"].get("同騎戰績"))
+            if same_j["starts"] >= 3 and same_j["top3_rate"] >= 0.50:
+                b2_adj -= 0.04
+            same_jt = parse_record_stats(r["card"].get("同騎練戰績"))
+            if same_jt["starts"] >= 5 and same_jt["top3_rate"] >= 0.42:
+                b2_adj -= 0.04
+            same_cls = parse_record_stats(r["card"].get("同級別戰績"))
+            if same_cls["starts"] >= 3 and same_cls["top3_rate"] >= 0.45:
+                b2_adj -= 0.04
+            elif same_cls["starts"] >= 5 and same_cls["top3"] == 0:
+                b2_adj += 0.04
+            b2_adj = max(-0.10, min(0.10, b2_adj))
+            adj += b2_adj
+
         adj_last400_pre = max(20.6, min(26.4, base_last400 + adj))
         base_adj_map[hno] = adj_last400_pre
         prelim_meta[hno] = {
@@ -2007,6 +2074,7 @@ def analyze_race_quant(
         n_trials=300,
         pref_lane_overrides=pref_lane_overrides,
         lone_speed_mode=lone_speed_mode,
+        bias_scale=bias_scale,
     )
 
     quant_runners = []
@@ -2034,8 +2102,8 @@ def analyze_race_quant(
         bias_adj = 0.0
 
         # 場中覆盤偏移平滑加權（依直路預期實際疊數 lane_fin 判定；設上限防止單邊封殺強勢外檔）
-        if bias_state["active"]:
-            w_mult = 0.08 if bias_state["confidence"] == "🔴" else 0.05
+        if bias_state["active"] and bias_scale > 0.0:
+            w_mult = (0.08 if bias_state["confidence"] == "🔴" else 0.05) * bias_scale
             if not is_st_1000:
                 if bias_state["favor_outer"] and lane_fin >= 2.8:
                     bias_adj -= w_mult
@@ -2047,7 +2115,7 @@ def analyze_race_quant(
                     and d >= 8
                     and (mc_h["mc_top2_pct"] >= 22.0 or r["is_steamer"])
                 ):
-                    bias_adj -= 0.04
+                    bias_adj -= 0.04 * bias_scale
                     highlights.append("高MC/落飛外檔豁免覆盤封殺")
             if bias_state["favor_front"] and st_name in ("領放", "跟前"):
                 bias_adj -= w_mult * 0.7
@@ -2118,7 +2186,7 @@ def analyze_race_quant(
 
     # 第四輪：55% MC 多劇本勝率 + 45% Softmax 物理勝率，再與去水市場實力先驗平衡校準
     min_t = min(x["t_total"] for x in quant_runners)
-    temperature = 0.34
+    temperature = float(opts.get("softmax_temp", 0.34))
     phys_raw = [math.exp(-(x["t_total"] - min_t) / temperature) for x in quant_runners]
     phys_sum = sum(phys_raw) or 1.0
     softmax_probs = [v / phys_sum for v in phys_raw]
@@ -2134,6 +2202,8 @@ def analyze_race_quant(
     # 單次市場融合（無雙重收斂）：有往績馬的 phys_probs 為純物理結果，僅於此處與去水市場勝率融合
     has_market = sum(1 for x in quant_runners if x["win_odds"]) >= max(3, len(quant_runners) // 2)
     if has_market:
+        phys_w = float(opts.get("phys_market_weight", 0.55))
+        mkt_w = 1.0 - phys_w
         mkt_raw = [1.0 / max(1.20, x["win_odds"] or 45.0) for x in quant_runners]
         mkt_sum = sum(mkt_raw) or 1.0
         mkt_probs = [v / mkt_sum for v in mkt_raw]
@@ -2146,10 +2216,14 @@ def analyze_race_quant(
             if w_odds > 32.0 and not is_stm and n_hi < 2:
                 b_val = 0.30 * pp + 0.70 * mp
             else:
-                b_val = 0.55 * pp + 0.45 * mp
+                b_val = phys_w * pp + mkt_w * mp
             blended.append(b_val)
     else:
         blended = phys_probs
+
+    prob_gamma = float(opts.get("prob_gamma", 1.0))
+    if prob_gamma != 1.0:
+        blended = [max(1e-6, v) ** prob_gamma for v in blended]
 
     b_sum = sum(blended) or 1.0
     raw_pcts = [round((v / b_sum) * 100.0, 1) for v in blended]
@@ -2318,6 +2392,8 @@ def analyze_race_quant(
         bias_state=bias_state,
         mc_data={**mc_data, "summary": mc_summary},
         race_class=r_class,
+        venue_type=venue_type,
+        quant_opts=opts,
     )
 
     # 預先組裝 18 欄標準 Q 與 R 字串（格式嚴格不變）
@@ -2369,6 +2445,8 @@ def evaluate_pool_betting(
     bias_state: dict,
     mc_data: dict | None = None,
     race_class: str = "",
+    venue_type: str = "",
+    quant_opts: dict | None = None,
 ) -> dict:
     """根據用戶實戰偏好校準三態投注策略：
     - ACTION（嚴選高勝算＋值搏甜區）：喜好「值搏但較高機會命中」的 3 馬複式互串連贏 Q（共 3 注），
@@ -2377,6 +2455,7 @@ def evaluate_pool_betting(
     - PASS（完全無優勢或黑盒混戰）：0 注觀望。
     輸出字串嚴格對齊 index.html 視覺注碼卡拆解器（清晰拆出全部 3 注或 1~2 注及每注實賠）。
     """
+    pool_v2 = bool((quant_opts or {}).get("pool_v2"))
     if debutant_cnt >= 4:
         return {
             "status": "PASS",
@@ -2489,12 +2568,12 @@ def evaluate_pool_betting(
 
     # 整合蒙地卡羅 EV 與危險大熱提示
     mc_insight = ""
+    best_ev_val = 0.0
     if isinstance(mc_data, dict):
         mc_sum = mc_data.get("summary") or {}
         mc_qin = mc_data.get("mc_qin_probs") or {}
         prob_map = {x["hno"]: max(0.005, x["ai_win_prob"] / 100.0) for x in ranked_runners}
         best_ev_txt = ""
-        best_ev_val = 0.0
         for p in pairs_meta:
             if not p["q"]:
                 continue
@@ -2505,6 +2584,7 @@ def evaluate_pool_betting(
             harv = pa * (pb / max(0.05, 1.0 - pa)) + pb * (pa / max(0.05, 1.0 - pb))
             mc_qp = mc_qin.get(p["key"], 0.0)
             ev = round((0.50 * harv + 0.50 * mc_qp) * p["q"], 2)
+            p["ev"] = ev
             if ev > best_ev_val:
                 best_ev_val = ev
                 best_ev_txt = f"{p['key']} EV={ev}"
@@ -2550,6 +2630,11 @@ def evaluate_pool_betting(
     allow_action = True
     if h1_high_boxed:
         allow_action = False
+    if pool_v2:
+        if venue_type == "ST_AWT" or top3_prob_sum < 48.0:
+            allow_action = False
+        if isinstance(mc_data, dict) and best_ev_val < 0.95:
+            allow_action = False
 
     # 🟢 ACTION 條件：兼顧「較高命中率」與「值搏回報」
     # 1) Top3 合計勝率 >= 46% 且有 <=9.5 倍實力馬坐鎮（不買三隻大冷空氣飛）
@@ -2600,15 +2685,29 @@ def evaluate_pool_betting(
             return True
         return (ts_x.get("mc_top2_pct", 0.0) >= 8.0) or bool(x.get("is_steamer"))
 
-    # 情境 1：有 1~2 注甜區連贏 Q（8.0 ~ 48.0 倍，優先以 ai_rank==1 核心主膽作膽，避免次級冷馬當單膽）
+    def _is_top2_pair(p: dict) -> bool:
+        return {p["lo"]["ai_rank"], p["hi"]["ai_rank"]} == {1, 2}
+
+    min_sweet_q = 5.5 if pool_v2 else 8.0
+    min_sweet_pq = 3.5 if pool_v2 else 5.5
+
+    # 情境 1：有 1~2 注甜區連贏 Q（pool_v2 下限對齊 5.5x 避免漏掉 #1-#2 強對）
     sweet_qs = sorted(
         [
             p for p in pairs_meta
-            if p["q"] and 8.0 <= p["q"] <= 48.0
+            if p["q"] and min_sweet_q <= p["q"] <= 48.0
             and (p["lo"]["ai_rank"] <= 2 or p["hi"]["ai_rank"] <= 2)
             and _leg_ok(p["lo"]) and _leg_ok(p["hi"])
         ],
-        key=lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, p["q"]),
+        key=(
+            (lambda p: (
+                0 if _is_top2_pair(p) else (1 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 2),
+                -(p.get("ev") or 0.0),
+                p["q"],
+            ))
+            if pool_v2
+            else (lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, p["q"]))
+        ),
     )
     # 情境 2：首選（ai_rank == 1）本身是 5.0 ~ 12.0 倍非回飛半冷穩膽（單 W + 穩膽 PQ 雙保險 2 注）
     value_win = next(
@@ -2622,13 +2721,19 @@ def evaluate_pool_betting(
         ),
         None,
     )
-    # 情境 3：穩健高命中位置 PQ（5.5 ~ 22.0 倍，優先包含核心主膽）
+    # 情境 3：穩健高命中位置 PQ（優先包含核心主膽）
     sweet_pqs = sorted(
-        [p for p in pairs_meta if p["pq"] and 5.5 <= p["pq"] <= 22.0],
+        [p for p in pairs_meta if p["pq"] and min_sweet_pq <= p["pq"] <= 22.0],
         key=lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, p["pq"]),
     )
 
-    if value_win and sweet_pqs:
+    if pool_v2 and len(sweet_qs) >= 2:
+        for p in sweet_qs[:2]:
+            micro_legs.append(f"連贏Q {fmt_horse(p['lo'])} - {fmt_horse(p['hi'])} (實賠 {p['q']} 倍)")
+        avg_sq = round((sweet_qs[0]["q"] + sweet_qs[1]["q"]) / 2.0, 1)
+        mode_lbl = "1膽拖2腳精選連贏Q (小注2注)"
+        tag_lbl = f"🟡 精選2注連贏Q(均價{avg_sq}倍)"
+    elif value_win and sweet_pqs:
         best_pq = sweet_pqs[0]
         micro_legs.append(f"獨贏WIN {fmt_horse(value_win)} (實賠 {value_win['win_odds']} 倍)")
         micro_legs.append(

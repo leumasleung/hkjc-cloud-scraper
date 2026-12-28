@@ -205,6 +205,9 @@ jobs:
           echo "" | tee -a /tmp/backtest_report.txt
           echo "=== [2/2] 無場中滾動覆盤對照組 (--no-inday-bias) ===" | tee -a /tmp/backtest_report.txt
           python scripts/backtest.py --input /tmp/sheets_dump.json --no-inday-bias ${DATE_ARGS} | tee -a /tmp/backtest_report.txt
+          echo "" | tee -a /tmp/backtest_report.txt
+          echo "=== [3/3] A+B 因子消融矩陣 (--ablation) ===" | tee -a /tmp/backtest_report.txt
+          python scripts/backtest.py --input /tmp/sheets_dump.json --ablation ${DATE_ARGS} | tee -a /tmp/backtest_report.txt
           rm -f /tmp/sheets_dump.json
           if [ -n "${GITHUB_STEP_SUMMARY}" ]; then
             echo '```text' >> "${GITHUB_STEP_SUMMARY}"
