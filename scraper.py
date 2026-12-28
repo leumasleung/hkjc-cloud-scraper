@@ -255,23 +255,46 @@ def resolve_active_meeting_date(
     now_hkt: datetime | None = None,
     sheet_today_info: tuple | None = None,
 ) -> str:
-    """從 HKJC 排位頁 HTML 安全解析目標賽日：賽日 23:30 HKT 前強制鎖定今日，嚴防下午誤跳明日賽日。"""
+    """從 HKJC 排位頁 HTML 安全解析本地目標賽日：排除海外轉播賽(S1/S2等)與過期賽日，賽日 23:30 HKT 前強制鎖定今日。"""
     if env_date:
         return env_date.strip().replace("-", "/")
     now_dt = now_hkt or datetime.now(HKT)
     today_slash = now_dt.strftime("%Y/%m/%d")
     before_cutoff = (now_dt.hour < 23) or (now_dt.hour == 23 and now_dt.minute < 30)
+    html_src = combined_html or ""
 
-    all_dates = []
-    for d in re.findall(r"racedate=(\d{4}/\d{2}/\d{2})", combined_html or ""):
-        if d not in all_dates:
-            all_dates.append(d)
+    local_dates = []
+    for pat in (
+        r"racedate=(\d{4}/\d{2}/\d{2})[^\"'<>\s]{0,120}?Racecourse=(?:ST|HV)\b",
+        r"Racecourse=(?:ST|HV)[^\"'<>\s]{0,120}?racedate=(\d{4}/\d{2}/\d{2})",
+    ):
+        for d in re.findall(pat, html_src, flags=re.I):
+            if d not in local_dates:
+                local_dates.append(d)
+    for y, m, dd in re.findall(
+        r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日[^<\n]{0,40}?(?:跑馬地|沙田)",
+        html_src,
+    ):
+        d_norm = f"{int(y):04d}/{int(m):02d}/{int(dd):02d}"
+        if d_norm not in local_dates:
+            local_dates.append(d_norm)
+
+    if local_dates:
+        candidates = local_dates
+    else:
+        candidates = []
+        for d in re.findall(r"racedate=(\d{4}/\d{2}/\d{2})", html_src, flags=re.I):
+            if d not in candidates:
+                candidates.append(d)
 
     # 雙重鎖定：只要未過賽日 23:30 HKT，且頁面或 Sheets 顯示今日有賽事，優先鎖定今日！
-    if before_cutoff and (today_slash in all_dates or sheet_today_info is not None):
+    if before_cutoff and (today_slash in candidates or sheet_today_info is not None):
         return today_slash
 
-    return all_dates[0] if all_dates else ""
+    upcoming = sorted(d for d in candidates if d >= today_slash)
+    if upcoming:
+        return upcoming[0]
+    return candidates[0] if candidates else ""
 
 
 def detect_active_meeting(page, ss=None):
@@ -310,8 +333,31 @@ def detect_active_meeting(page, ss=None):
         except Exception:
             pass
 
-    course_match = re.search(r"Racecourse=(ST|HV)", combined, re.I)
-    race_nos = [int(x) for x in re.findall(r"RaceNo=(\d+)", combined)]
+    course_match = None
+    race_nos = []
+    if r_date:
+        d_esc = re.escape(r_date)
+        course_match = re.search(
+            rf"racedate={d_esc}[^\"'<>\s]{{0,120}}?Racecourse=(ST|HV)\b",
+            combined,
+            re.I,
+        ) or re.search(
+            rf"Racecourse=(ST|HV)[^\"'<>\s]{{0,120}}?racedate={d_esc}\b",
+            combined,
+            re.I,
+        )
+        race_nos = [
+            int(x)
+            for x in re.findall(
+                rf"racedate={d_esc}[^\"'<>\s]{{0,120}}?RaceNo=(\d+)",
+                combined,
+                re.I,
+            )
+        ]
+    if not course_match:
+        course_match = re.search(r"Racecourse=(ST|HV)\b", combined, re.I)
+    if not race_nos:
+        race_nos = [int(x) for x in re.findall(r"RaceNo=(\d+)", combined)]
 
     default_course = sheet_today_info[0] if (sheet_today_info and r_date == today_slash) else "ST"
     default_max_race = sheet_today_info[1] if (sheet_today_info and r_date == today_slash) else 10

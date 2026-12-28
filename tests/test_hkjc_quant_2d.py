@@ -569,6 +569,22 @@ class TestHkjcQuant2D(unittest.TestCase):
             resolve_fn(html_only_tmr, now_hkt=late_night, sheet_today_info=("ST", 11)),
             "2026/12/27",
         )
+        # 海外轉播賽干擾（12/27 14:17 HKT）：S1 連結雖排在最前，仍須鎖定本地 HV 12/29
+        noon_1227 = _dt(2026, 12, 27, 14, 17, tzinfo=hkt)
+        html_simulcast = (
+            '<a href="?racedate=2026/12/27&Racecourse=S1&RaceNo=1">有馬S1</a>'
+            '<a href="?racedate=2026/12/29&Racecourse=HV&RaceNo=1">跑馬地</a>'
+        )
+        self.assertEqual(resolve_fn(html_simulcast, now_hkt=noon_1227), "2026/12/29")
+
+        # 過期本地連結干擾（12/28 01:03 HKT）：排除過去賽日，選最近未來本地賽日 2026/12/29
+        early_1228 = _dt(2026, 12, 28, 1, 3, tzinfo=hkt)
+        html_past_and_future = (
+            '<a href="?racedate=2026/12/27&Racecourse=HV&RaceNo=1">舊</a>'
+            '<a href="?racedate=2027/01/01&Racecourse=ST&RaceNo=1">沙田元旦</a>'
+            '<a href="?racedate=2026/12/29&Racecourse=HV&RaceNo=1">跑馬地明晚</a>'
+        )
+        self.assertEqual(resolve_fn(html_past_and_future, now_hkt=early_1228), "2026/12/29")
 
     def test_stumble_excuse_and_sha_tin_wide_traffic_calibration(self):
         from hkjc_quant import classify_running_style_and_incidents, solve_straight_traffic

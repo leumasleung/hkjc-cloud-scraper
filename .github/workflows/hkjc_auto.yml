@@ -2,11 +2,11 @@ name: HKJC 賽馬資料庫雲端全自動抓取與儀表板更新
 
 on:
   schedule:
-    # 1. 每日早間全庫同步 (HKT 08:30 / UTC 00:30｜非賽日與賽日均同步當日排位、初盤與天氣)
-    - cron: '30 0 * * *'
+    # 1. 每日早間全庫同步 (HKT 07:13 / UTC 23:13｜避開整點尖峰延遲，非賽日與賽日均同步當日排位、初盤與天氣)
+    - cron: '13 23 * * *'
 
-    # 2. 每日傍晚同步 (HKT 18:30 / UTC 10:30｜非賽日抓下期排位開盤；賽日自動分流為輕量或跳過)
-    - cron: '30 10 * * *'
+    # 2. 每日傍晚同步 (HKT 17:13 / UTC 09:13｜避開整點尖峰延遲，非賽日抓下期排位開盤；賽日自動分流為輕量或跳過)
+    - cron: '13 9 * * *'
 
     # 3. 賽日「開跑前2小時至完場」每30分鐘輪詢 (HKT 10:20-23:20 / UTC 02:20-15:20｜非賽日與窗口外2秒跳過；預設輕量純天氣+賠率)
     - cron: '20,50 2-14 * * *'
@@ -98,9 +98,9 @@ jobs:
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             MODE="${INPUT_MODE}"
           else
-            if [ "${SCHED_EXPR}" = "30 0 * * *" ]; then
+            if [ "${SCHED_EXPR}" = "13 23 * * *" ]; then
               SLOT="prerace_am"
-            elif [ "${SCHED_EXPR}" = "30 10 * * *" ]; then
+            elif [ "${SCHED_EXPR}" = "13 9 * * *" ]; then
               SLOT="prerace_pm"
             elif [ "${SCHED_EXPR}" = "20,50 2-14 * * *" ] || [ "${SCHED_EXPR}" = "20 15 * * *" ]; then
               SLOT="poll"
