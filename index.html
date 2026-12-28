@@ -239,6 +239,59 @@
     .status-pill-lg { font-size: 0.88rem; font-weight: 800; padding: 4px 12px; border-radius: 999px; }
     .context-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .chip { font-size: 0.8rem; padding: 4px 10px; border-radius: 6px; background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted); font-weight: 600; }
+    .official-result-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      background: var(--surface-alt);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      font-size: 0.82rem;
+    }
+    .result-hit-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .result-hit-badge.hit-win { background: rgba(5, 150, 105, 0.14); color: #059669; border: 1px solid rgba(5, 150, 105, 0.35); }
+    .result-hit-badge.hit-pass { background: rgba(2, 132, 199, 0.14); color: #0284c7; border: 1px solid rgba(2, 132, 199, 0.35); }
+    .result-hit-badge.hit-miss { background: rgba(100, 116, 139, 0.12); color: var(--text-muted); border: 1px solid var(--border); }
+    .official-res-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .scratch-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.38);
+      color: #b45309;
+      border-radius: 9px;
+      padding: 7px 12px;
+      margin-bottom: 12px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    [data-theme="dark"] .scratch-banner { color: #fcd34d; }
+    [data-theme="dark"] .result-hit-badge.hit-win { color: #34d399; }
+    [data-theme="dark"] .result-hit-badge.hit-pass { color: #38bdf8; }
 
     /* 視覺化投注飛單 Typography 強化 */
     .ticket-box {
@@ -769,10 +822,11 @@
       document.getElementById('raceNav').innerHTML = races.map(r => {
         const shortStatus = r.status === 'ACTION' ? '🟢 出擊' : (r.status === 'MICRO' ? '🟡 微注' : '🔴 PASS');
         const shortPick = r.status === 'PASS' ? r.top3_win : r.bet_combo.replace(/^膽：/, '');
+        const doneFlag = (r.official_result && r.official_result.length) ? ' 🏁' : '';
         return `
           <button class="race-tab ${r.race_no === currentRaceNo ? 'active' : ''}" onclick="selectRace(${r.race_no})">
             <div class="race-tab-top">
-              <span class="race-num">第 ${r.race_no} 場</span>
+              <span class="race-num">第 ${r.race_no} 場${doneFlag}</span>
               <span class="badge-mini badge-${r.status}">${shortStatus}</span>
             </div>
             <div class="race-tab-meta">${r.distance}m · ${r.race_class} · ${r.runners_count}匹</div>
@@ -1914,6 +1968,89 @@
       `;
     }
 
+    function renderOfficialResultBanner(race) {
+      const offRes = race && Array.isArray(race.official_result) ? race.official_result : [];
+      if (!offRes.length) return '';
+      const top4 = [...offRes].sort((a, b) => (a.pos || 99) - (b.pos || 99)).slice(0, 4);
+      const nameByNo = {};
+      (race.runners || []).forEach(r => { nameByNo[r.no] = r.name; });
+
+      let pickedNos = [];
+      if (typeof extractCleanHorseNumbers === 'function') {
+        pickedNos = extractCleanHorseNumbers(race.bet_combo || '', nameByNo);
+      }
+      if (!pickedNos.length && typeof isBetTargetHorse === 'function') {
+        pickedNos = (race.runners || []).filter(r => isBetTargetHorse(race, r.no)).map(r => r.no);
+      }
+      const pickSet = new Set(pickedNos);
+      const top3RankSet = new Set(
+        [...(race.runners || [])]
+          .sort((a, b) => getEffectiveRank(a) - getEffectiveRank(b))
+          .slice(0, 3)
+          .map(r => r.no)
+      );
+
+      let badgeCls = 'hit-miss';
+      let badgeTxt = '🏁 已完賽 (未命中)';
+      if (race.status === 'PASS') {
+        const winOdds = parseFloat(top4[0].win_odds) || 0;
+        if (winOdds >= 10.0 || !top3RankSet.has(top4[0].no)) {
+          badgeCls = 'hit-pass';
+          badgeTxt = '🛡️ PASS 避雷成功';
+        } else {
+          badgeCls = 'hit-miss';
+          badgeTxt = '🏁 已完賽 (PASS 觀望)';
+        }
+      } else {
+        const winHit = pickSet.has(top4[0].no);
+        const top2Hit = top4.length >= 2 && pickSet.has(top4[0].no) && pickSet.has(top4[1].no);
+        const top3Hits = top4.slice(0, 3).filter(x => pickSet.has(x.no)).length;
+        if (top2Hit) {
+          badgeCls = 'hit-win';
+          badgeTxt = '🎯 命中連贏 Q！';
+        } else if (top3Hits >= 2) {
+          badgeCls = 'hit-win';
+          badgeTxt = '✅ 命中位置 PQ！';
+        } else if (winHit) {
+          badgeCls = 'hit-pass';
+          badgeTxt = '⭐ 命中頭馬';
+        }
+      }
+
+      const medals = ['🥇', '🥈', '🥉', '4️⃣'];
+      const itemsHtml = top4.map((it, idx) => {
+        const hCol = getHorseColor(it.no);
+        const metaParts = [];
+        if (it.draw) metaParts.push(`${it.draw}檔`);
+        if (it.win_odds) metaParts.push(`W:${it.win_odds}`);
+        if (it.running_pos) metaParts.push(`走:${it.running_pos}`);
+        if (it.last_400) metaParts.push(`${it.last_400}${String(it.last_400).endsWith('s') ? '' : 's'}`);
+        const metaTxt = metaParts.length ? ` <span style="font-weight:500;color:var(--text-muted);font-size:0.74rem;">(${metaParts.join(' · ')})</span>` : '';
+        return `
+          <span class="official-res-item">
+            <span>${medals[idx] || `${it.pos}.`}</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:${hCol.bg};color:${hCol.fg};font-size:0.72rem;font-weight:900;">${it.no}</span>
+            <span>${it.name || ''}</span>${metaTxt}
+          </span>
+        `;
+      }).join('');
+
+      return `
+        <div class="official-result-bar">
+          <span class="result-hit-badge ${badgeCls}">${badgeTxt}</span>
+          <span style="font-weight:800;color:var(--text-muted);">官方頭四名：</span>
+          ${itemsHtml}
+        </div>
+      `;
+    }
+
+    function renderScratchedBanner(race) {
+      const scr = race && Array.isArray(race.scratched_runners) ? race.scratched_runners : [];
+      if (!scr.length) return '';
+      const txt = scr.map(s => `#${s.no}${s.name || ''}(${s.draw ? s.draw + '檔·' : ''}${s.reason || '退出'})`).join('、');
+      return `<div class="scratch-banner">⚠️ 臨場退出（已自動剔除並內移外側實質檔位）：${txt}</div>`;
+    }
+
     function renderMainRace() {
       const race = RACE_DATA.races.find(r => r.race_no === currentRaceNo) || RACE_DATA.races[0];
       const copyText = `第${race.race_no}場 (${race.distance}m ${race.race_class}) | ${race.bet_mode}：${race.bet_combo}`;
@@ -1984,6 +2121,9 @@
               <a href="${race.odds_url}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;">馬會彩池 ↗</a>
             </div>
           </div>
+
+          ${renderOfficialResultBanner(race)}
+          ${renderScratchedBanner(race)}
 
           <div class="ticket-box">
             <div>

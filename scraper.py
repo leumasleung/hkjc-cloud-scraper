@@ -524,6 +524,21 @@ def parse_win_map_from_cell(cell_str: str) -> dict:
     return res
 
 
+def merge_closing_odds_row(new_row: list | None, prev_row: list | None) -> list | None:
+    """若新抓快照因該場剛關盤／完賽而缺少 QIN/QPL 或 WIN/PLA，保留上一輪終盤非空彩池矩陣，防止洗空回測與前端實賠。"""
+    if not new_row:
+        return None
+    merged = list(new_row)
+    if not prev_row:
+        return merged
+    # 欄位索引：6=WIN, 7=PLA, 8=前3熱門, 9=落飛提示, 10=QIN_TOP15, 11=QIN_ALL, 12=QPL_TOP15, 13=QPL_ALL
+    for idx in (6, 7, 8, 9, 10, 11, 12, 13):
+        if idx < len(merged) and idx < len(prev_row):
+            if not str(merged[idx]).strip() and str(prev_row[idx]).strip():
+                merged[idx] = prev_row[idx]
+    return merged
+
+
 def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: int, r1_dt=None):
     """批量抓取整日所有場次的 獨贏、位置、連贏、位置Q 賠率，每場同時保留 OPEN 開盤基準列與 LATEST 最新快照列。"""
     ws_odds = ss.worksheet("賠率走勢與彩池快照")
@@ -531,6 +546,7 @@ def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: 
 
     open_by_race = {}  # rno -> (ts, win_map, has_open_uid)
     prev_by_race = {}  # rno -> (ts, win_map)
+    prev_row_by_race = {}  # rno -> latest full row list
     for r in existing:
         if len(r) >= 7 and str(r[1]).strip() == race_date:
             try:
@@ -548,6 +564,7 @@ def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: 
                 open_by_race[rno] = (ts, w_map, False)
             if rno not in prev_by_race or ts >= prev_by_race[rno][0]:
                 prev_by_race[rno] = (ts, w_map)
+                prev_row_by_race[rno] = list(r)
 
     new_rows = []
     for r_no in range(1, max_race + 1):
@@ -588,12 +605,13 @@ def capture_all_races_odds(ss, page, race_date: str, racecourse: str, max_race: 
                 open_win_map=open_map,
                 uid_suffix="LATEST",
             )
+            row_latest = merge_closing_odds_row(row_latest, prev_row_by_race.get(r_no))
             if row_latest:
                 new_rows.append(row_latest)
 
     if new_rows:
-        # 依 odds_uid (col 0) upsert：保留每場 OPEN 開盤基準 + LATEST 最新快照，不再抹殺累積落飛
-        upsert_sheet_rows(ws_odds, 0, new_rows, sort_fn=odds_sort_key, preserve_nonempty=False)
+        # 依 odds_uid (col 0) upsert：保留每場 OPEN 開盤基準 + LATEST 最新快照，並以 preserve_nonempty 保護終盤 QIN/QPL 矩陣
+        upsert_sheet_rows(ws_odds, 0, new_rows, sort_fn=odds_sort_key, preserve_nonempty=True)
         print(f"彩池賠率快照更新完成：寫入 {len(new_rows)} 列（保留每場 OPEN 開盤基準 + LATEST 最新異動對比）。")
     else:
         print(f"賽日 {race_date} 彩池尚未開售或暫無賠率數據。")

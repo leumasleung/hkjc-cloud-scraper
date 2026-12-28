@@ -156,19 +156,65 @@ def cmd_trigger(args: argparse.Namespace) -> None:
     _dispatch_and_optionally_wait(inputs, wait=args.wait, timeout_sec=args.timeout)
 
 
+def _chunk_gemini_import_payloads(parsed: dict, max_bytes: int = 60000) -> list[str]:
+    """確保寫入 GitHub Actions workflow_dispatch 的 JSON <= 60KB（避開 65KB 上限 HTTP 422）；多場過大時自動分批。"""
+    compact = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+    if len(compact.encode("utf-8")) <= max_bytes:
+        return [compact]
+
+    races_obj = parsed.get("races")
+    if isinstance(races_obj, dict) and len(races_obj) > 1:
+        def _rk(k: str):
+            return (0, int(k)) if str(k).isdigit() else (1, str(k))
+
+        chunks: list[str] = []
+        cur: dict = {}
+        for rk in sorted(races_obj.keys(), key=_rk):
+            cand_dict = {**cur, rk: races_obj[rk]}
+            cand_str = json.dumps({"races": cand_dict}, ensure_ascii=False, separators=(",", ":"))
+            if len(cand_str.encode("utf-8")) <= max_bytes:
+                cur = cand_dict
+            else:
+                if cur:
+                    chunks.append(json.dumps({"races": cur}, ensure_ascii=False, separators=(",", ":")))
+                single_str = json.dumps({"races": {rk: races_obj[rk]}}, ensure_ascii=False, separators=(",", ":"))
+                if len(single_str.encode("utf-8")) > max_bytes:
+                    raise ValueError(
+                        f"單場 R{rk} JSON 大小 ({len(single_str.encode('utf-8'))} bytes) 已超過 GitHub Actions 上限 ({max_bytes} bytes)。"
+                    )
+                cur = {rk: races_obj[rk]}
+        if cur:
+            chunks.append(json.dumps({"races": cur}, ensure_ascii=False, separators=(",", ":")))
+        return chunks
+
+    raise ValueError(
+        f"匯入 JSON 大小 ({len(compact.encode('utf-8'))} bytes) 超過 GitHub Actions workflow_dispatch 安全上限 ({max_bytes} bytes)。"
+    )
+
+
 def cmd_import_gemini(args: argparse.Namespace) -> None:
     with open(args.file, "r", encoding="utf-8") as f:
         raw_txt = f.read().strip()
     parsed = json.loads(raw_txt)
     if not isinstance(parsed, dict) or not (parsed.get("races") or "status" in parsed):
         raise ValueError("JSON 格式必須為 {\"races\": {\"1\": {...}}} 或單場推演物件。")
-    compact = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
-    print(f"[匯入旗艦 Gemini] 準備寫入 {len(compact.encode('utf-8'))} bytes（自動加鎖【Gemini旗艦鎖定】）...")
-    _dispatch_and_optionally_wait(
-        {"run_mode": "import_gemini", "manual_gemini_json": compact},
-        wait=args.wait,
-        timeout_sec=args.timeout,
-    )
+    chunks = _chunk_gemini_import_payloads(parsed)
+    race_date = (getattr(args, "date", "") or "").strip()
+    if len(chunks) > 1:
+        print(f"[匯入旗艦 Gemini] Payload 超過 60KB，自動拆分為 {len(chunks)} 批循序寫入（自動加鎖【Gemini旗艦鎖定】）...")
+    for idx, chunk in enumerate(chunks, start=1):
+        size_b = len(chunk.encode("utf-8"))
+        tag = f"（第 {idx}/{len(chunks)} 批）" if len(chunks) > 1 else ""
+        print(f"[匯入旗艦 Gemini]{tag} 準備寫入 {size_b} bytes...")
+        inputs = {"run_mode": "import_gemini", "manual_gemini_json": chunk}
+        if race_date:
+            inputs["race_date"] = race_date
+        must_wait = args.wait or (idx < len(chunks))
+        _dispatch_and_optionally_wait(
+            inputs,
+            wait=must_wait,
+            timeout_sec=args.timeout,
+        )
 
 
 def cmd_dossier(args: argparse.Namespace) -> None:
@@ -329,6 +375,7 @@ def main() -> None:
 
     p_imp = sub.add_parser("import-gemini", help="將旗艦 Gemini 分析 JSON 永久寫入雲端並自動加鎖")
     p_imp.add_argument("--file", required=True, help="包含 {\"races\": {...}} 的 JSON 檔案路徑")
+    p_imp.add_argument("--date", default="", help="指定賽日 YYYY/MM/DD（選填）")
     p_imp.add_argument("--wait", action="store_true", help="等待寫入與網頁同步完成")
     p_imp.add_argument("--timeout", type=int, default=180, help="等待逾時秒數")
     p_imp.set_defaults(func=cmd_import_gemini)

@@ -1179,12 +1179,19 @@ def main():
             if (prev_open and not is_open_only) or (ts >= str(prev.get("擷取時間(HKT)", "")) and not is_open_only):
                 latest_odds_by_race[rno] = o
 
+    manual_raw = os.getenv("MANUAL_GEMINI_JSON", "").strip()
+    is_manual_import = bool(args.import_gemini or manual_raw)
+
     # ==========================================
-    # Phase 1: 自動場中滾動覆盤 / 賽後總覆盤
+    # Phase 1: 自動場中滾動覆盤 / 賽後總覆盤（旗艦 import_gemini 快速通道跳過以免拖慢鎖單）
     # ==========================================
-    pm_quant = analyze_inday_postmortem_quant(target_date, today_cards, all_runs, std_lookup, w_latest)
+    pm_quant = (
+        None
+        if is_manual_import
+        else analyze_inday_postmortem_quant(target_date, today_cards, all_runs, std_lookup, w_latest)
+    )
     new_bias_triggered = False
-    if pm_quant:
+    if pm_quant and not is_manual_import:
         existing_scopes = {
             str(p.get("場次", "")).strip()
             for p in post_rows
@@ -1237,8 +1244,7 @@ def main():
         target_race_nos = all_race_nos
 
     # 若由手機 GitHub Actions 傳入 MANUAL_GEMINI_JSON，直接寫入旗艦 Gemini 推演（免呼叫 OpenRouter）
-    manual_raw = os.getenv("MANUAL_GEMINI_JSON", "").strip()
-    if args.import_gemini or manual_raw:
+    if is_manual_import:
         parsed_manual = extract_json_object(manual_raw)
         if not parsed_manual:
             raise RuntimeError("無法從 manual_gemini_json 解析出有效 JSON，請確認貼上內容包含 JSON 區塊。")

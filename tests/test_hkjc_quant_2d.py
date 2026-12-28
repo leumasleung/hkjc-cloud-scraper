@@ -1407,6 +1407,88 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertIn("勝率校準區間", txt)
         self.assertIn("逐場明細", txt)
 
+    def test_polish1_scraper_merge_closing_odds_preserves_qin_qpl(self):
+        import ast
+        from pathlib import Path
+
+        src = Path("scraper.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        fn_node = next(
+            n for n in tree.body
+            if isinstance(n, ast.FunctionDef) and n.name == "merge_closing_odds_row"
+        )
+        ns = {}
+        exec(compile(ast.Module(body=[fn_node], type_ignores=[]), "scraper.py", "exec"), ns)
+        merge_fn = ns["merge_closing_odds_row"]
+
+        prev_row = [
+            "20261226_R1_LATEST", "2026/12/26", "1", "ST", "2026-12-26 12:28", "-2",
+            "1:3.5 | 2:6.0", "1:1.5 | 2:2.0", "1號(3.5倍)", "🔥累積落飛:2號",
+            "1-2:8.5", "1-2:8.5 | 1-3:12.0", "1-2:3.2", "1-2:3.2 | 1-3:4.5", "https://example.com",
+        ]
+        new_row = [
+            "20261226_R1_LATEST", "2026/12/26", "1", "ST", "2026-12-26 12:58", "-32",
+            "1:3.4 | 2:5.8", "1:1.5 | 2:1.9", "1號(3.4倍)", "",
+            "", "", "", "", "https://example.com",
+        ]
+        merged = merge_fn(new_row, prev_row)
+        self.assertEqual(merged[4], "2026-12-26 12:58")
+        self.assertEqual(merged[6], "1:3.4 | 2:5.8")
+        self.assertEqual(merged[9], "🔥累積落飛:2號")
+        self.assertEqual(merged[10], "1-2:8.5")
+        self.assertEqual(merged[11], "1-2:8.5 | 1-3:12.0")
+        self.assertEqual(merged[12], "1-2:3.2")
+        self.assertEqual(merged[13], "1-2:3.2 | 1-3:4.5")
+        self.assertIn("preserve_nonempty=True", src[src.index("def capture_all_races_odds"):src.index("def scrape_course_standards_and_records")])
+
+    def test_polish2_import_gemini_skips_phase1_openrouter(self):
+        from pathlib import Path
+
+        src = Path("cloud_ai_analyst.py").read_text(encoding="utf-8")
+        self.assertLess(src.index("is_manual_import = bool(args.import_gemini or manual_raw)"), src.index("# Phase 1:"))
+        self.assertIn("if pm_quant and not is_manual_import:", src)
+
+    def test_polish3_cloud_dispatch_import_gemini_chunks_and_passes_date(self):
+        import argparse
+        import json
+        import tempfile
+        from unittest.mock import patch
+        from scripts import cloud_dispatch
+
+        big_payload = {
+            "races": {
+                "1": {"status": "PASS", "core_reasons": ["x" * 70]},
+                "2": {"status": "PASS", "core_reasons": ["y" * 70]},
+                "3": {"status": "PASS", "core_reasons": ["z" * 70]},
+            }
+        }
+        chunks = cloud_dispatch._chunk_gemini_import_payloads(big_payload, max_bytes=220)
+        self.assertGreaterEqual(len(chunks), 2)
+        seen = set()
+        for ch in chunks:
+            self.assertLessEqual(len(ch.encode("utf-8")), 220)
+            seen.update(json.loads(ch)["races"].keys())
+        self.assertEqual(seen, {"1", "2", "3"})
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as tf:
+            json.dump({"races": {"1": {"status": "PASS"}}}, tf)
+            tf.flush()
+            with patch.object(cloud_dispatch, "_dispatch_and_optionally_wait") as mock_disp:
+                cloud_dispatch.cmd_import_gemini(
+                    argparse.Namespace(file=tf.name, date="2026/12/26", wait=True, timeout=180)
+                )
+            mock_disp.assert_called_once()
+            sent_inputs = mock_disp.call_args.args[0]
+            self.assertEqual(sent_inputs["run_mode"], "import_gemini")
+            self.assertEqual(sent_inputs["race_date"], "2026/12/26")
+
+    def test_polish4_index_html_has_official_result_and_scratched_banners(self):
+        from pathlib import Path
+
+        html = Path("index.html").read_text(encoding="utf-8")
+        for token in ("renderOfficialResultBanner", "renderScratchedBanner", "official_result", "scratched_runners"):
+            self.assertIn(token, html)
+
 
 if __name__ == "__main__":
     unittest.main()
