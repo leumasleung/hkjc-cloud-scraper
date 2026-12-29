@@ -416,12 +416,15 @@ class TestHkjcQuant2D(unittest.TestCase):
                 "trip_sim": {"boxed_in_pct": boxed, "clean_trip_pct": clean, "mc_top2_pct": mc_q},
             }
 
-        # Gate A: 第五班混戰 Top3 勝率 < 46% → PASS
+        # Gate A: 第五班改為高賠率狙擊場（不打 3 注 ACTION）：有 10-85x 高賠對時轉 MICRO；若全過熱(<10x)或勝率不足(<35%)則 PASS
         r_c5 = [_fake(1, 1, 15.0, 6.0), _fake(2, 2, 14.0, 7.0), _fake(3, 3, 13.0, 8.0), _fake(4, 4, 11.0, 9.0)]
         qin_ok = {"1-2": 14.0, "1-3": 18.0, "2-3": 22.0}
         res_c5 = evaluate_pool_betting(r_c5[:3], r_c5, qin_ok, {}, 0, {}, race_class="第五班")
-        self.assertEqual(res_c5["status"], "PASS")
-        self.assertIn("第五班", res_c5["status_label"])
+        self.assertEqual(res_c5["status"], "MICRO")
+        self.assertIn("五班高賠", res_c5["status_label"])
+        r_c5_low = [_fake(1, 1, 12.0, 8.0), _fake(2, 2, 11.0, 9.0), _fake(3, 3, 10.0, 11.0), _fake(4, 4, 9.0, 12.0)]
+        res_c5_pass = evaluate_pool_betting(r_c5_low[:3], r_c5_low, qin_ok, {}, 0, {}, race_class="第五班")
+        self.assertEqual(res_c5_pass["status"], "PASS")
 
         # Gate B: 核心膽塞車率 >= 50% (非領放 pos>0.5) 且缺望空配腳 → PASS
         r_box = [_fake(1, 1, 20.0, 4.0, boxed=55.0, clean=40.0, pos=1.8), _fake(2, 2, 15.0, 6.5, clean=50.0), _fake(3, 3, 13.0, 8.5, clean=55.0), _fake(4, 4, 10.0, 10.0)]
@@ -641,7 +644,7 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertLess(leader["trip_sim"]["mc_top2_pct"], 55.0)
         self.assertTrue(any("硬核末段Top2" in h for h in closer["highlights"]))
 
-    def test_class5_always_pass_even_with_high_top3_prob(self):
+    def test_class5_hunts_high_odds_micro_and_blocks_3unit_action(self):
         from hkjc_quant import evaluate_pool_betting
 
         fake_ranked = [
@@ -663,8 +666,9 @@ class TestHkjcQuant2D(unittest.TestCase):
             bias_state={"confidence": "⚪"},
             race_class="第五班",
         )
-        self.assertEqual(pe["status"], "PASS")
-        self.assertIn("第五班強制", pe["status_label"])
+        self.assertEqual(pe["status"], "MICRO")
+        self.assertIn("五班高賠", pe["status_label"])
+        self.assertNotIn("1號甲 - 2號乙", pe["bet_combo"])
 
     def test_sha_tin_long_run_outer_draw_tucks_in_no_100pct_wide_illusion(self):
         r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
@@ -1103,7 +1107,7 @@ class TestHkjcQuant2D(unittest.TestCase):
 
         src = Path("cloud_ai_analyst.py").read_text(encoding="utf-8")
         self.assertLess(src.index("HKT = timezone(timedelta(hours=8))"), src.index("def _parse_hkt_dt"))
-        self.assertIn("第五班賽事一律強制 PASS", src)
+        self.assertIn("第五班賽事不強制 PASS", src)
         self.assertIn("逾 25 分鐘", src)
         self.assertNotIn("逾 45 分鐘", src)
 
@@ -1377,15 +1381,16 @@ class TestHkjcQuant2D(unittest.TestCase):
                 "檔位": c["實質檔位"], "獨贏賠率": "2.0", "沿途走位": "1 1 1", "完賽秒數": "79.00", "末400秒數": "21.10",
             })
 
-        # 第二場：第五班強制 PASS，冷門 25.0x 贏出
+        # 第二場：4 匹初出馬觸發黑盒 PASS，冷門 25.0x 贏出
         r_cards_2, hm2, rbh2, _, _, o2 = self._build_fixture_field()
         for idx, c in enumerate(r_cards_2):
             hid_new = f"HK_C5_{idx + 1}"
             horse_map[hid_new] = hm2[c["horse_id"]]
             c_r2 = dict(c, horse_id=hid_new, 賽日="2026/12/26", 場次="2", 馬場欄位='ST (草地"A"賽道)', 途程="1400", 班次="第五班", 烙號=f"B2{idx:02d}")
             card_rows.append(c_r2)
-            for rr in rbh2[c["horse_id"]]:
-                all_runs.append(dict(rr, horse_id=hid_new, 日期="2026/12/08", 烙號=f"B2{idx:02d}", 馬名=c["馬名"]))
+            if idx >= 4:
+                for rr in rbh2[c["horse_id"]]:
+                    all_runs.append(dict(rr, horse_id=hid_new, 日期="2026/12/08", 烙號=f"B2{idx:02d}", 馬名=c["馬名"]))
             plc = 1 if int(c["馬號"]) == 8 else (int(c["馬號"]) + 1)
             all_runs.append({
                 "horse_id": hid_new, "烙號": f"B2{idx:02d}", "馬名": c["馬名"],
