@@ -192,14 +192,187 @@ def _chunk_gemini_import_payloads(parsed: dict, max_bytes: int = 60000) -> list[
     )
 
 
+def _load_local_dashboard_json() -> dict | None:
+    """嘗試讀取本地 repo 根目錄之 dashboard_data.json 供上載前確定性核對（零額外網路延遲）。"""
+    local_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dashboard_data.json")
+    if not os.path.exists(local_path):
+        return None
+    try:
+        with open(local_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _parse_bet_combo_q_pairs(bet_combo: str) -> set[str]:
+    """從 bet_combo 字串擷取實際下注的連贏/位置Q馬號對（標準化為 'a-b'，a < b）。"""
+    pairs: set[str] = set()
+    for leg in re.split(r"[＋+]", str(bet_combo or "")):
+        raw_hnos = [int(x) for x in re.findall(r"(\d{1,2})\s*號", leg)]
+        uniq: list[int] = []
+        for n in raw_hnos:
+            if 1 <= n <= 14 and n not in uniq:
+                uniq.append(n)
+        if len(uniq) >= 2:
+            a, b = sorted((uniq[0], uniq[1]))
+            pairs.add(f"{a}-{b}")
+            continue
+        cleaned = re.sub(r"\([^)]*\)|（[^）]*）", " ", leg)
+        cleaned = re.sub(r"\d+(?:\.\d+)?\s*倍", " ", cleaned)
+        for m_a, m_b in re.findall(r"(\d{1,2})\s*[-－—/]\s*(\d{1,2})", cleaned):
+            a_i, b_i = int(m_a), int(m_b)
+            if 1 <= a_i <= 14 and 1 <= b_i <= 14 and a_i != b_i:
+                a, b = sorted((a_i, b_i))
+                pairs.add(f"{a}-{b}")
+    return pairs
+
+
+def _format_contender_odds_matrix(race_obj: dict) -> str:
+    """彙整市場前4 ∪ 2D MC前4 實力馬之全部兩兩 QIN_ALL/QPL_ALL 實賠，徹底消除第3條高賠組合視覺盲區。"""
+    runners = race_obj.get("runners") or []
+    qin_all = race_obj.get("qin_all") or {}
+    qpl_all = race_obj.get("qpl_all") or {}
+    if not runners or not qin_all:
+        return ""
+
+    def _to_f(val, default):
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            return default
+
+    by_mkt = sorted(
+        [h for h in runners if _to_f(h.get("win"), 9999.0) < 9999.0],
+        key=lambda h: _to_f(h.get("win"), 9999.0),
+    )[:4]
+    by_mc = sorted(
+        runners,
+        key=lambda h: _to_f(((h.get("trip_physics") or (h.get("gemini_brief") or {}).get("trip_physics") or {}).get("mc_top2_pct")), -1.0),
+        reverse=True,
+    )[:4]
+    contenders = sorted({int(h["no"]) for h in (by_mkt + by_mc) if str(h.get("no", "")).isdigit()})
+    if len(contenders) < 2:
+        return ""
+
+    entries: list[tuple[float, str]] = []
+    for i in range(len(contenders)):
+        for j in range(i + 1, len(contenders)):
+            pk = f"{contenders[i]}-{contenders[j]}"
+            qv = qin_all.get(pk)
+            if qv is None:
+                continue
+            pv = qpl_all.get(pk)
+            lbl = f"{pk}:{qv}(PQ{pv})" if pv is not None else f"{pk}:{qv}"
+            entries.append((float(qv), lbl))
+    if not entries:
+        return ""
+    entries.sort(key=lambda x: x[0])
+    c_txt = ",".join(f"#{n}" for n in contenders)
+    return f"CONTENDER_QIN_ALL (市場Top4∪MC前4={c_txt}): " + " | ".join(lbl for _, lbl in entries)
+
+
+def _validate_gemini_import_guardrails(
+    parsed: dict,
+    dashboard_data: dict | None = None,
+    race_date: str = "",
+) -> None:
+    """上載前確定性守門員：防止非第五班已達標 ACTION 甜區且副腳雙高 MC 的 3 馬組合被誤降為 MICRO。"""
+    races_map = parsed.get("races") if isinstance(parsed.get("races"), dict) else None
+    if not races_map:
+        return
+
+    dash = dashboard_data if isinstance(dashboard_data, dict) else _load_local_dashboard_json()
+    if not dash or not isinstance(dash.get("races"), list):
+        return
+
+    meta_date = str((dash.get("meta") or {}).get("race_date") or "").replace("-", "/").strip()
+    req_date = str(race_date or "").replace("-", "/").strip()
+    if req_date and meta_date and req_date != meta_date:
+        return
+
+    dash_by_rno = {str(r.get("race_no")): r for r in dash.get("races") or []}
+    for rk, obj in races_map.items():
+        if not isinstance(obj, dict):
+            continue
+        r_dash = dash_by_rno.get(str(rk))
+        if not r_dash:
+            continue
+
+        status = str(obj.get("status") or "").upper().strip()
+        race_class = str(r_dash.get("race_class") or "")
+        is_class5 = ("第五班" in race_class) or ("CLASS 5" in race_class.upper())
+
+        if status != "MICRO" or is_class5:
+            continue
+
+        core_nums: list[int] = []
+        for n in obj.get("core_horse_numbers") or []:
+            if str(n).isdigit():
+                ni = int(n)
+                if ni not in core_nums:
+                    core_nums.append(ni)
+        if len(core_nums) < 3:
+            continue
+
+        p3 = core_nums[:3]
+        qin_all = r_dash.get("qin_all") or {}
+        all_pairs: dict[str, float] = {}
+        for i in range(3):
+            for j in range(i + 1, 3):
+                a, b = sorted((p3[i], p3[j]))
+                pk = f"{a}-{b}"
+                qv = qin_all.get(pk)
+                if qv is not None:
+                    all_pairs[pk] = float(qv)
+        if len(all_pairs) < 3:
+            continue
+
+        min_q = min(all_pairs.values())
+        avg_q = round(sum(all_pairs.values()) / 3.0, 1)
+        if not (min_q >= 5.5 and 11.0 <= avg_q <= 65.0):
+            continue
+
+        bet_pairs = _parse_bet_combo_q_pairs(str(obj.get("bet_combo") or ""))
+        omitted = [pk for pk in all_pairs if pk not in bet_pairs]
+        if len(omitted) != 1:
+            continue
+
+        skip_pk = omitted[0]
+        ha, hb = [int(x) for x in skip_pk.split("-")]
+        mc_by_no = {}
+        for h in r_dash.get("runners") or []:
+            tp = h.get("trip_physics") or (h.get("gemini_brief") or {}).get("trip_physics") or {}
+            if str(h.get("no", "")).isdigit():
+                mc_by_no[int(h["no"])] = float(tp.get("mc_top2_pct") or 0.0)
+
+        mc_a = mc_by_no.get(ha, 0.0)
+        mc_b = mc_by_no.get(hb, 0.0)
+        if mc_a >= 15.0 and mc_b >= 15.0:
+            skip_reason = str(obj.get("micro_skip_3rd_reason") or "").strip()
+            if skip_reason:
+                print(
+                    f"[防錯殺ACTION提醒] R{rk} 核心{p3} 3互串均價 {avg_q} 倍(最低 {min_q} 倍) 已達標 ACTION，"
+                    f"惟已填寫 micro_skip_3rd_reason（{skip_reason}），依指定放行 MICRO。"
+                )
+            else:
+                raise ValueError(
+                    f"[防錯殺ACTION守門員] R{rk} ({race_class}) 核心3駒 {p3} 互串均價 {avg_q} 倍"
+                    f"（最低 {min_q} 倍）已完全達標 ACTION 甜區 (11.0–65.0倍 / >=5.5倍)，"
+                    f"且被省掉的第3注 {skip_pk} (Q {all_pairs[skip_pk]}倍) 雙方 2D MC 前二均 >= 15% "
+                    f"(#{ha}:{mc_a:.1f}%, #{hb}:{mc_b:.1f}%)！請升級為 ACTION 3馬複式互串，"
+                    f"或在該場 JSON 明確填寫 micro_skip_3rd_reason 才放行。"
+                )
+
+
 def cmd_import_gemini(args: argparse.Namespace) -> None:
     with open(args.file, "r", encoding="utf-8") as f:
         raw_txt = f.read().strip()
     parsed = json.loads(raw_txt)
     if not isinstance(parsed, dict) or not (parsed.get("races") or "status" in parsed):
         raise ValueError("JSON 格式必須為 {\"races\": {\"1\": {...}}} 或單場推演物件。")
-    chunks = _chunk_gemini_import_payloads(parsed)
     race_date = (getattr(args, "date", "") or "").strip()
+    _validate_gemini_import_guardrails(parsed, race_date=race_date)
+    chunks = _chunk_gemini_import_payloads(parsed)
     if len(chunks) > 1:
         print(f"[匯入旗艦 Gemini] Payload 超過 60KB，自動拆分為 {len(chunks)} 批循序寫入（自動加鎖【Gemini旗艦鎖定】）...")
     for idx, chunk in enumerate(chunks, start=1):
@@ -264,6 +437,9 @@ def cmd_dossier(args: argparse.Namespace) -> None:
         )
         print(f"QIN: {r.get('qin_top')}")
         print(f"QPL: {r.get('qpl_top')}")
+        contender_mat = _format_contender_odds_matrix(r)
+        if contender_mat:
+            print(contender_mat)
         ps = r.get("physics_summary")
         if ps:
             ev_txt = ", ".join(f"{e['pair']}(EV:{e['ev']}/Q:{e['q_odds']})" for e in (ps.get("top_ev_pairs") or [])[:3])

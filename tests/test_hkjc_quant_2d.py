@@ -1759,6 +1759,60 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         self.assertEqual(lead_h["tactic"], "10檔切入慢放")
         self.assertNotIn("10檔10檔", lead_h["tactic"])
 
+    def test_cloud_dispatch_contender_matrix_and_action_guardrail(self):
+        from scripts import cloud_dispatch
+
+        sample_race = {
+            "race_no": 7,
+            "race_class": "第三班",
+            "qin_top": ["3-7:3.9", "5-7:10.0", "7-8:23.0"],
+            "qin_all": {"3-7": 3.9, "5-7": 10.0, "7-8": 23.0, "5-8": 93.0, "3-5": 15.0, "3-8": 37.0},
+            "qpl_all": {"3-7": 1.9, "5-7": 4.2, "7-8": 9.2, "5-8": 23.0},
+            "runners": [
+                {"no": 3, "win": 4.2, "trip_physics": {"mc_top2_pct": 5.0}},
+                {"no": 5, "win": 7.4, "trip_physics": {"mc_top2_pct": 32.0}},
+                {"no": 7, "win": 2.8, "trip_physics": {"mc_top2_pct": 22.3}},
+                {"no": 8, "win": 8.1, "trip_physics": {"mc_top2_pct": 29.3}},
+                {"no": 10, "win": 17.0, "trip_physics": {"mc_top2_pct": 21.3}},
+            ],
+        }
+        dash = {"meta": {"race_date": "2026/12/29"}, "races": [sample_race]}
+
+        # 1) dossier 實力馬 QIN_ALL 矩陣必須印出不在 qin_top 的高賠第3注 5-8:93.0(PQ23.0)
+        mat = cloud_dispatch._format_contender_odds_matrix(sample_race)
+        self.assertIn("CONTENDER_QIN_ALL", mat)
+        self.assertIn("5-8:93.0(PQ23.0)", mat)
+        self.assertIn("5-7:10.0(PQ4.2)", mat)
+
+        # 2) 非五班明明達標 ACTION (均價42.0/最低10.0) 且被砍第3注 5-8 雙方 MC>=15%，誤寫 MICRO 必須被擋下
+        bad_micro = {
+            "races": {
+                "7": {
+                    "status": "MICRO",
+                    "core_horse_numbers": [7, 5, 8],
+                    "bet_combo": "連贏Q 5號細水長流 - 7號金錢遊戲 (實賠 10.0 倍) ＋ 連贏Q 7號金錢遊戲 - 8號天時威威 (實賠 23.0 倍)",
+                }
+            }
+        }
+        with self.assertRaises(ValueError) as ctx:
+            cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=dash, race_date="2026/12/29")
+        self.assertIn("防錯殺ACTION守門員", str(ctx.exception))
+        self.assertIn("5-8", str(ctx.exception))
+
+        # 3) 升級 ACTION 則正常放行
+        good_action = {"races": {"7": {**bad_micro["races"]["7"], "status": "ACTION"}}}
+        cloud_dispatch._validate_gemini_import_guardrails(good_action, dashboard_data=dash, race_date="2026/12/29")
+
+        # 4) 顯式填寫 micro_skip_3rd_reason 時允許放行
+        explained_micro = {
+            "races": {"7": {**bad_micro["races"]["7"], "micro_skip_3rd_reason": "5與8跑法互斥"}}
+        }
+        cloud_dispatch._validate_gemini_import_guardrails(explained_micro, dashboard_data=dash, race_date="2026/12/29")
+
+        # 5) 第五班允許 MICRO，不觸發強制轉 ACTION
+        c5_dash = {"meta": {"race_date": "2026/12/29"}, "races": [{**sample_race, "race_class": "第五班"}]}
+        cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=c5_dash, race_date="2026/12/29")
+
 
 if __name__ == "__main__":
     unittest.main()
