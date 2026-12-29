@@ -621,6 +621,72 @@ def build_race_dossier_dict(q_res: dict, weather_row: dict, odds_row: dict) -> d
     }
 
 
+def build_micro_pool_math(
+    bet_combo: str,
+    qin_matrix: dict,
+    qpl_matrix: dict,
+    win_by_hno: dict[int, float],
+    valid_hnos: set[int],
+) -> str:
+    """依 MICRO 實際 bet_combo 各注逐條核實 Q / PQ / W 實賠，避免把未下注的第三條互串組混入均價。"""
+    legs = [seg.strip() for seg in re.split(r"[＋+]", str(bet_combo or "")) if seg.strip()]
+    leg_items: list[tuple[str, float]] = []
+
+    for leg in legs:
+        upper = leg.upper()
+        if "PQ" in upper or "位置Q" in leg or "位置連贏" in leg:
+            pool_type = "PQ"
+        elif ("獨贏" in leg or re.search(r"\b(WIN|W)\b", upper)) and not ("Q" in upper or "連贏" in leg):
+            pool_type = "W"
+        else:
+            pool_type = "Q"
+
+        raw_hnos = [int(x) for x in re.findall(r"(\d{1,2})\s*號", leg)]
+        nums: list[int] = []
+        for n in raw_hnos:
+            if n in valid_hnos and n not in nums:
+                nums.append(n)
+
+        stripped = re.sub(r"\([^)]*\)|（[^）]*）", " ", leg)
+        stripped = re.sub(r"\d+(?:\.\d+)?\s*倍", " ", stripped)
+        stripped = re.sub(r"\d+\s*注", " ", stripped)
+
+        if pool_type in ("Q", "PQ") and len(nums) < 2:
+            for m_a, m_b in re.findall(r"(\d{1,2})\s*[-－—/]\s*(\d{1,2})", stripped):
+                a_i, b_i = int(m_a), int(m_b)
+                if a_i in valid_hnos and b_i in valid_hnos and a_i != b_i:
+                    nums = [a_i, b_i]
+                    break
+        elif pool_type == "W" and not nums:
+            for m_n in re.findall(r"(?<!\d)(\d{1,2})(?!\d)", stripped):
+                n_i = int(m_n)
+                if n_i in valid_hnos:
+                    nums = [n_i]
+                    break
+
+        if pool_type == "Q" and len(nums) >= 2:
+            a, b = sorted((nums[0], nums[1]))
+            val = get_pair_odds(qin_matrix, a, b)
+            if val:
+                leg_items.append((f"{a}-{b} Q", float(val)))
+        elif pool_type == "PQ" and len(nums) >= 2:
+            a, b = sorted((nums[0], nums[1]))
+            val = get_pair_odds(qpl_matrix, a, b)
+            if val:
+                leg_items.append((f"{a}-{b} PQ", float(val)))
+        elif pool_type == "W" and len(nums) >= 1:
+            val = win_by_hno.get(nums[0])
+            if val:
+                leg_items.append((f"{nums[0]}號W", float(val)))
+
+    if not leg_items:
+        return ""
+    avg_v = round(sum(v for _, v in leg_items) / len(leg_items), 1)
+    min_v = min(v for _, v in leg_items)
+    txt = " / ".join(f"{lbl}({v}倍)" for lbl, v in leg_items)
+    return f"雲端實賠核實（實際{len(leg_items)}注）：{txt}｜均價 {avg_v} 倍(最低 {min_v} 倍)"
+
+
 def assemble_18col_row(
     q_res: dict,
     ai_json: dict | None,
@@ -810,7 +876,15 @@ def assemble_18col_row(
                 bet_combo = " ＋ ".join(micro_legs) if micro_legs else pe["bet_combo"]
                 bet_mode = f"精選價值連贏Q (小注{len(micro_legs) or 1}注)"
 
-        if real_qs:
+        if status == "MICRO":
+            win_by_hno = {
+                int(x["hno"]): float(x["win_odds"])
+                for x in q_res["ranked_runners"]
+                if x.get("win_odds")
+            }
+            micro_pm = build_micro_pool_math(bet_combo, qin_matrix, qpl_matrix, win_by_hno, valid_hnos)
+            pool_math = micro_pm or str(ai_json.get("pool_math") or pe["pool_math"])
+        elif real_qs:
             avg_q = round(sum(v for _, v in real_qs) / len(real_qs), 1)
             min_q = min(v for _, v in real_qs)
             q_txt = " / ".join(f"{k}({v}倍)" for k, v in real_qs)

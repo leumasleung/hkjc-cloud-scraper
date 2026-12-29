@@ -1960,9 +1960,9 @@
             <div class="sim-detail-sub">多走 +${extraM.toFixed(1)}m(+${extraS.toFixed(2)}s/外疊${widePct.toFixed(0)}%) · 塞風險${boxPct.toFixed(0)}%${blkTxt}</div>
           </div>
           <div class="sim-detail-chip">
-            <div class="sim-detail-label">4. 300 次蒙地卡羅 & 簡評</div>
-            <div class="sim-detail-val">${tp ? `勝 ${tp.mc_win_pct}% / 前二 ${tp.mc_top2_pct}% / 前三 ${tp.mc_top3_pct}%` : '-'}</div>
-            <div class="sim-detail-sub">望空 ${cleanPct.toFixed(0)}% · ${(tp && tp.tactic) || (sim && sim.tactic_note) || '-'}</div>
+            <div class="sim-detail-label">${sim && sim.source === 'gemini_ai' ? '4. 300 次純物理 MC 基準 &amp; 簡評' : '4. 300 次蒙地卡羅 &amp; 簡評'}</div>
+            <div class="sim-detail-val">${tp ? `勝 ${tp.mc_win_pct}% / 前二 ${tp.mc_top2_pct}% / 前三 ${tp.mc_top3_pct}%` : '-'}${tp && sim && sim.source === 'gemini_ai' && runner && typeof runner.ai_win_prob === 'number' && Math.abs((tp.mc_win_pct || 0) - runner.ai_win_prob) >= 8 ? ` <span style="font-size:0.7rem;color:var(--text-muted);font-weight:600;">(AI已修正→${runner.ai_win_prob}%)</span>` : ''}</div>
+            <div class="sim-detail-sub">望空 ${cleanPct.toFixed(0)}% · ${(sim && sim.tactic_note) || (tp && tp.tactic) || '-'}</div>
           </div>
         </div>
       `;

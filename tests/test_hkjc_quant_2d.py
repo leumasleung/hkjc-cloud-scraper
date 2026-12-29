@@ -1693,6 +1693,72 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         self.assertIn("ECE%", tbl)
         self.assertIn("Brier 最佳 2 組", tbl)
 
+    def test_micro_pool_math_verifies_only_actual_bet_legs(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        odds_row = dict(odds_row)
+        odds_row["獨贏賠率(WIN)"] = "1:2.8 | 2:6.3 | 3:9.2 | 4:15.0 | 5:18.0 | 6:20.0 | 7:25.0 | 8:30.0"
+        odds_row["連贏完整矩陣(QIN_ALL)"] = "1-2:7.2 | 1-3:11.0 | 2-3:21.0 | 1-4:28.0"
+        odds_row["位置Q完整矩陣(QPL_ALL)"] = "1-2:3.5 | 1-3:4.9 | 2-3:6.7"
+        q_res = analyze_race_quant(
+            2, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/29"
+        )
+        # 1) 雙注 Q 模式：絕不可把未下注的 1-2(7.2倍) 混入 pool_math
+        ai_q = {
+            "status": "MICRO",
+            "status_label": "五班高賠狙擊 2注Q",
+            "core_horse_numbers": [3, 2, 1],
+            "bet_mode": "落飛核心拖雙對高賠連贏Q (小注2注)",
+            "bet_combo": "連贏Q 1號焦點 - 3號有盈勇士 (實賠 11.0 倍) ＋ 連贏Q 2號銳高 - 3號有盈勇士 (實賠 21.0 倍)",
+            "pool_math": "fallback",
+        }
+        row_q = assemble_18col_row(q_res, ai_q, odds_row, "2026-12-29 15:57 HKT", is_flagship_gemini=True)
+        pool_math_q = row_q[11]
+        self.assertIn("實際2注", pool_math_q)
+        self.assertIn("1-3 Q(11.0倍)", pool_math_q)
+        self.assertIn("2-3 Q(21.0倍)", pool_math_q)
+        self.assertIn("均價 16.0 倍(最低 11.0 倍)", pool_math_q)
+        self.assertNotIn("1-2", pool_math_q)
+        self.assertNotIn("7.2", pool_math_q)
+
+        # 2) 混合 獨贏W + 位置Q 模式
+        ai_mix = {
+            "status": "MICRO",
+            "status_label": "半冷W＋位置PQ",
+            "core_horse_numbers": [3, 2, 1],
+            "bet_mode": "半冷單W ＋ 位置PQ (小注2注)",
+            "bet_combo": "半冷獨贏 3號有盈勇士 (實賠 9.2 倍) ＋ 位置Q 2號銳高 - 3號有盈勇士 (實賠 6.7 倍)",
+            "pool_math": "fallback",
+        }
+        row_mix = assemble_18col_row(q_res, ai_mix, odds_row, "2026-12-29 15:57 HKT", is_flagship_gemini=True)
+        pool_math_mix = row_mix[11]
+        self.assertIn("實際2注", pool_math_mix)
+        self.assertIn("3號W(9.2倍)", pool_math_mix)
+        self.assertIn("2-3 PQ(6.7倍)", pool_math_mix)
+        self.assertIn("均價 7.9 倍(最低 6.7 倍)", pool_math_mix)
+        self.assertNotIn("1-2", pool_math_mix)
+
+    def test_tactical_override_note_does_not_duplicate_draw_prefix(self):
+        r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
+        # 將領放馬設於 10 檔，確保非塞車狀態會使用 tactic override note
+        lead_card = r_cards[0]
+        lead_card["原排檔"] = "10"
+        lead_card["實質檔位"] = "10"
+        for rr in runs_by_hid[lead_card["horse_id"]]:
+            rr["沿途走位"] = "1 1 1 1"
+        tac = {
+            "pace_override": "SLOW",
+            "tactical_overrides": [
+                {"no": int(lead_card["馬號"]), "early_shift": -2.0, "style_override": "領放", "pref_lane": 1, "note": "10檔切入慢放"}
+            ],
+        }
+        res = analyze_race_quant(
+            1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/29",
+            tactical_overrides=tac,
+        )
+        lead_h = next(x for x in res["ranked_runners"] if x["hno"] == lead_card["馬號"])
+        self.assertEqual(lead_h["tactic"], "10檔切入慢放")
+        self.assertNotIn("10檔10檔", lead_h["tactic"])
+
 
 if __name__ == "__main__":
     unittest.main()

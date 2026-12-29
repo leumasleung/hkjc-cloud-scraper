@@ -2034,7 +2034,11 @@ def analyze_race_quant(
         tactic = traf["tactic"]
         tac_note = (tac_by_hno.get(hno) or {}).get("note", "")
         if tac_note and not traf["is_boxed_in"]:
-            tactic = f"{d}檔{tac_note}".replace("||", " ").replace(":", "").strip()[:22]
+            clean_note = tac_note.replace("||", " ").replace(":", "").strip()
+            if re.match(r"^\d+檔", clean_note):
+                tactic = clean_note[:22]
+            else:
+                tactic = f"{d}檔{clean_note}"[:22]
         highlights = list(pm["highlights"])
         risks = list(pm["risks"])
         bias_adj = 0.0
