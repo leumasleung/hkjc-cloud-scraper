@@ -924,10 +924,13 @@ class TestHkjcQuant2D(unittest.TestCase):
         weather_row = {"草地掛牌": "好地", "泥地掛牌": "好地", "直路風向風速": "西南 風速10km/h"}
         pm = analyze_inday_postmortem_quant(target_date, today_cards, all_runs, {}, weather_row)
         self.assertIsNotNone(pm)
+        # 3 場草地轉彎賽內檔主導 -> 🟡；2 場泥地未滿 3 場門檻 -> 維持 ⚪ neutral
         self.assertEqual(pm["turf_stats"]["direction"], "inside")
+        self.assertEqual(pm["turf_stats"]["conf"], "🟡")
         self.assertLessEqual(pm["turf_stats"]["avg_win_draw"], 2.0)
         self.assertEqual(pm["turf_stats"]["n_st1000"], 1)
-        self.assertEqual(pm["awt_stats"]["direction"], "outer")
+        self.assertEqual(pm["awt_stats"]["direction"], "neutral")
+        self.assertEqual(pm["awt_stats"]["conf"], "⚪")
 
         row_cols = pm["sheet_row_8col"]
         pm_row_dict = {
@@ -942,13 +945,47 @@ class TestHkjcQuant2D(unittest.TestCase):
         }
         st_turf = parse_inday_bias_state([pm_row_dict], target_date, 7, venue_type="ST_TURF")
         self.assertTrue(st_turf["active"])
+        self.assertEqual(st_turf["confidence"], "🟡")
         self.assertTrue(st_turf["favor_inside"])
         self.assertFalse(st_turf["favor_outer"])
 
         st_awt = parse_inday_bias_state([pm_row_dict], target_date, 7, venue_type="ST_AWT")
-        self.assertTrue(st_awt["active"])
-        self.assertTrue(st_awt["favor_outer"])
+        self.assertFalse(st_awt["active"])
+        self.assertFalse(st_awt["favor_outer"])
         self.assertFalse(st_awt["favor_inside"])
+
+        # 再補第 3 場泥地 (R7: 10/9檔) 與第 4 場草地 (R8: 2/1檔) -> 泥地升 🟡 outer、草地升 🔴 inside
+        _add_race(7, "ST (全天候跑道)", 1200, 10, 9)
+        _add_race(8, 'ST (草地"A"賽道)', 1400, 2, 1)
+        pm2 = analyze_inday_postmortem_quant(target_date, today_cards, all_runs, {}, weather_row)
+        self.assertIsNotNone(pm2)
+        self.assertEqual(pm2["turf_stats"]["direction"], "inside")
+        self.assertEqual(pm2["turf_stats"]["conf"], "🔴")
+        self.assertEqual(pm2["awt_stats"]["direction"], "outer")
+        self.assertEqual(pm2["awt_stats"]["conf"], "🟡")
+
+        row_cols2 = pm2["sheet_row_8col"]
+        pm_row_dict2 = {
+            "賽日": row_cols2[0],
+            "場次": row_cols2[1],
+            "馬場/移欄": row_cols2[2],
+            "掛牌": row_cols2[3],
+            "實測黃金跑線": row_cols2[4],
+            "實測步速傾向": row_cols2[5],
+            "劇本3覆蓋": row_cols2[6],
+            "投注與失誤覆盤": row_cols2[7],
+        }
+        st_turf2 = parse_inday_bias_state([pm_row_dict2], target_date, 9, venue_type="ST_TURF")
+        self.assertTrue(st_turf2["active"])
+        self.assertEqual(st_turf2["confidence"], "🔴")
+        self.assertTrue(st_turf2["favor_inside"])
+        self.assertFalse(st_turf2["favor_outer"])
+
+        st_awt2 = parse_inday_bias_state([pm_row_dict2], target_date, 9, venue_type="ST_AWT")
+        self.assertTrue(st_awt2["active"])
+        self.assertEqual(st_awt2["confidence"], "🟡")
+        self.assertTrue(st_awt2["favor_outer"])
+        self.assertFalse(st_awt2["favor_inside"])
 
         # 純草地覆盤不可套用到泥地
         turf_only_row = {
@@ -1645,17 +1682,55 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
             max(x["ai_win_prob"] for x in old_res["ranked_runners"]),
         )
 
-        # 3) bias_scale_map={"ST_TURF": 0.0} 生效（應與無場中覆盤結果完全一致）
-        pm_rows = [{
-            "賽日": "2026/12/26", "場次": "R1-R2", "馬場/移欄": 'ST (草地"A"賽道)', "掛牌": "好",
-            "實測黃金跑線": "🔴內疊偏利", "實測步速傾向": "🔴利前置", "劇本3覆蓋": "覆蓋", "投注與失誤覆盤": "內疊占優",
+        # 3) bias_scale_map=0.0 生效：
+        #    (a) HV_TURF + 🔴 favor_outer（fixture 中多駒 lane_fin >= 2.8）必觸發外疊修正，歸零後須與無覆盤完全一致
+        hv_pm_outer = [{
+            "賽日": "2026/12/26", "場次": "R1-R4", "馬場/移欄": 'HV (草地"C+3"賽道-向後移欄)', "掛牌": "好",
+            "實測黃金跑線": "中外疊望空衝刺帶（頭4場轉彎冠軍平均8.0檔）",
+            "實測步速傾向": "步速公平視臨場快慢（前領贏2場／居中後追贏2場）",
+            "劇本3覆蓋": "【置信度：🔴】｜啟動劇本3實測覆蓋：大幅鬆綁外檔扣分",
+            "投注與失誤覆盤": "外疊佔優",
         }]
-        no_bias_res = analyze_race_quant(1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
-        zero_scale_res = analyze_race_quant(
-            1, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, pm_rows, "2026/12/26",
+        hv_no_bias = analyze_race_quant(5, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        hv_full_bias = analyze_race_quant(5, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, hv_pm_outer, "2026/12/26")
+        hv_zero_scale = analyze_race_quant(
+            5, r_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, hv_pm_outer, "2026/12/26",
+            quant_opts={"bias_scale_map": {"HV_TURF": 0.0}},
+        )
+        self.assertEqual(hv_no_bias["q_col_str"], hv_zero_scale["q_col_str"])
+        self.assertEqual(hv_no_bias["r_col_str"], hv_zero_scale["r_col_str"])
+        self.assertTrue(hv_full_bias["bias_state"]["favor_outer"])
+        self.assertNotEqual(hv_no_bias["r_col_str"], hv_full_bias["r_col_str"])
+
+        #    (b) ST_TURF + 🔴 favor_inside（fixture 中內欄馬 lane_fin <= 2.2）歸零後亦須與無覆盤完全一致
+        st_cards = [dict(c, 馬場欄位='ST (草地"A"賽道)', 途程="1400") for c in r_cards]
+        st_pm_inside = [{
+            "賽日": "2026/12/26", "場次": "R1-R4", "馬場/移欄": 'ST (草地"A"賽道)', "掛牌": "好",
+            "實測黃金跑線": "貼欄1-2疊黃金省位帶（頭4場轉彎冠軍平均2.5檔，內檔主導）",
+            "實測步速傾向": "步速公平視臨場快慢（前領贏2場／居中後追贏2場）",
+            "劇本3覆蓋": "【置信度：🔴】｜啟動劇本3實測覆蓋：強化內欄省位帶權重",
+            "投注與失誤覆盤": "內疊佔優",
+        }]
+        st_no_bias = analyze_race_quant(5, st_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, [], "2026/12/26")
+        st_full_bias = analyze_race_quant(5, st_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, st_pm_inside, "2026/12/26")
+        st_zero_scale = analyze_race_quant(
+            5, st_cards, horse_map, runs_by_hid, trials_by_hid, {}, weather_row, odds_row, st_pm_inside, "2026/12/26",
             quant_opts={"bias_scale_map": {"ST_TURF": 0.0}},
         )
-        self.assertEqual(no_bias_res["q_col_str"], zero_scale_res["q_col_str"])
+        self.assertEqual(st_no_bias["q_col_str"], st_zero_scale["q_col_str"])
+        self.assertEqual(st_no_bias["r_col_str"], st_zero_scale["r_col_str"])
+        self.assertTrue(st_full_bias["bias_state"]["favor_inside"])
+        self.assertNotEqual(st_no_bias["r_col_str"], st_full_bias["r_col_str"])
+
+        # 直接核對 compute_extra_distance_tax 的 bias_scale 與收斂後外疊折讓（22% -> 0.78x）
+        st_geom = parse_rail_geometry('ST (草地"A"賽道)', "", 1400)
+        outer_bs = {"active": True, "favor_outer": True}
+        m_base, s_base = compute_extra_distance_tax(3.0, 3.2, False, st_geom, 1400, "好地", {}, 9)
+        m_zero, s_zero = compute_extra_distance_tax(3.0, 3.2, False, st_geom, 1400, "好地", outer_bs, 9, bias_scale=0.0)
+        m_outer, _ = compute_extra_distance_tax(3.0, 3.2, False, st_geom, 1400, "好地", outer_bs, 9, bias_scale=1.0)
+        self.assertEqual((m_base, s_base), (m_zero, s_zero))
+        self.assertLess(m_outer, m_base)
+        self.assertGreater(m_outer, m_base * 0.65)
 
         # 4) run_ablation_suite 正常跑完 4 組回歸對照並輸出表格
         card_rows = []

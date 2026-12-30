@@ -1152,6 +1152,7 @@ def compute_extra_distance_tax(
     going: str,
     bias_state: dict,
     draw: int,
+    bias_scale: float = 1.0,
 ) -> tuple[float, float]:
     """按彎道曲率、移欄配置與直路橫移斜線精算「走多路」米數與時間損耗(秒)。"""
     venue_type = geom["venue_type"]
@@ -1177,8 +1178,9 @@ def compute_extra_distance_tax(
         bend_extra_m *= 0.62
     if geom.get("worked_back") and has_cover and lane_turn >= 2.0:
         bend_extra_m *= 0.78
-    if bias_state.get("active") and bias_state.get("favor_outer") and lane_fin >= 2.8:
-        bend_extra_m *= 0.45
+    if bias_state.get("active") and bias_state.get("favor_outer") and lane_fin >= 2.8 and bias_scale > 0.0:
+        outer_relief = 0.22 * min(1.0, max(0.0, bias_scale))
+        bend_extra_m *= (1.0 - outer_relief)
 
     delta_lane = abs(lane_fin - lane_turn)
     shift_m = (math.hypot(80.0, delta_lane * 1.5) - 80.0) + delta_lane * 0.45
@@ -1453,6 +1455,7 @@ def run_monte_carlo_sim(
                 going,
                 bias_state,
                 rs["draw"],
+                bias_scale=bias_scale,
             )
             if tr["is_boxed_in"]:
                 boxed_cnt[hno] += 1
@@ -2065,7 +2068,8 @@ def analyze_race_quant(
                 bias_adj -= w_mult * 0.7
 
         extra_dist_m, lane_tax = compute_extra_distance_tax(
-            lane_400, lane_fin, has_cover, geom, dist, going, bias_state, d
+            lane_400, lane_fin, has_cover, geom, dist, going, bias_state, d,
+            bias_scale=bias_scale,
         )
 
         # 蒙地卡羅走位風險/紅利標籤注入
@@ -2334,6 +2338,7 @@ def analyze_race_quant(
         bias_state=bias_state,
         mc_data={**mc_data, "summary": mc_summary},
         race_class=r_class,
+        bias_scale=bias_scale,
     )
 
     # 預先組裝 18 欄標準 Q 與 R 字串（格式嚴格不變）
@@ -2385,6 +2390,7 @@ def evaluate_pool_betting(
     bias_state: dict,
     mc_data: dict | None = None,
     race_class: str = "",
+    bias_scale: float = 1.0,
 ) -> dict:
     """根據用戶實戰偏好校準三態投注策略：
     - ACTION（嚴選高勝算＋值搏甜區）：喜好「值搏但較高機會命中」的 3 馬複式互串連贏 Q（共 3 注），
@@ -2499,7 +2505,7 @@ def evaluate_pool_betting(
 
     cold_pq = [p for p in pairs_meta if p["pq"] and 6.5 <= p["pq"] <= 28.0]
     has_semi_cold = any(10.0 <= (x["win_odds"] or 0) <= 26.0 for x in top3)
-    pq_on = bool(cold_pq and (has_semi_cold or bias_state.get("confidence") == "🟡"))
+    pq_on = bool(cold_pq and (has_semi_cold or (bias_scale > 0.0 and bias_state.get("confidence") == "🟡")))
     pq_items_str = ", ".join(f"{p['key']}@{p['pq']}倍" for p in cold_pq[:2])
     pq_txt = f"開啟（防線加補PQ：{pq_items_str}）" if pq_on else "關閉（集中3注連贏Q）"
 
@@ -2709,26 +2715,26 @@ def _summarize_postmortem_surface(records: list[dict], include_conf_tag: bool = 
     avg_top2_draw = round(sum(top2_draws) / max(1, len(top2_draws)), 2) if n_turn else None
     excl_note = f"，已剔除{n_st1000}場1000m直路" if n_st1000 > 0 else ""
 
-    if n_turn < 2:
+    if n_turn < 3:
         conf = "⚪"
         direction = "neutral"
         if n_st1000 > 0:
-            golden_lane = f"直路1000m不納入轉彎檔位偏移（轉彎樣本{n_turn}場，維持均衡觀察）"
+            golden_lane = f"直路1000m不納入轉彎檔位偏移（轉彎樣本{n_turn}場，未滿3場維持均衡觀察）"
         else:
-            golden_lane = f"樣本不足（僅完成{n_turn}場，維持均衡觀察）"
-    elif n_turn >= 3 and (avg_win_draw >= 6.5 or outer_top2_races >= math.ceil(n_turn * 0.75)):
+            golden_lane = f"樣本不足（僅完成{n_turn}場轉彎賽，需滿3場方啟用偏移）"
+    elif n_turn >= 4 and (avg_win_draw >= 6.5 or outer_top2_races >= math.ceil(n_turn * 0.75)):
         conf = "🔴"
         direction = "outer"
         golden_lane = f"中外疊望空衝刺帶（頭{n_turn}場轉彎冠軍平均{avg_win_draw}檔，{outer_top2_races}/{n_turn}場連贏含8檔或以外{excl_note}）"
-    elif n_turn >= 2 and (avg_win_draw >= 6.2 or outer_top2_races == n_turn):
+    elif n_turn >= 3 and (avg_win_draw >= 6.2 or outer_top2_races >= math.ceil(n_turn * 0.75)):
         conf = "🟡"
         direction = "outer"
         golden_lane = f"初步外移至中外疊2-4疊（頭{n_turn}場轉彎冠軍平均{avg_win_draw}檔{excl_note}）"
-    elif n_turn >= 3 and (avg_win_draw <= 3.6 and inside_top2_races >= math.ceil(n_turn * 0.66)):
+    elif n_turn >= 4 and (avg_win_draw <= 3.6 and inside_top2_races >= math.ceil(n_turn * 0.66)):
         conf = "🔴"
         direction = "inside"
         golden_lane = f"貼欄1-2疊黃金省位帶（頭{n_turn}場轉彎冠軍平均{avg_win_draw}檔，內檔主導{excl_note}）"
-    elif n_turn >= 2 and avg_win_draw <= 3.8:
+    elif n_turn >= 3 and avg_win_draw <= 3.8:
         conf = "🟡"
         direction = "inside"
         golden_lane = f"初步偏利內欄1-2疊省位（頭{n_turn}場轉彎冠軍平均{avg_win_draw}檔{excl_note}）"
@@ -2853,7 +2859,7 @@ def analyze_inday_postmortem_quant(
         going_sample = f"草:{turf_g}｜泥:{awt_g}"
         awt_gl_seg = (
             awt_stats["golden_lane"]
-            if awt_stats["n_turn"] >= 2
+            if awt_stats["n_turn"] >= 3
             else f"⚪泥地獨立(已完{awt_stats['n_all']}場樣本不足)"
         )
         golden_lane = f"草地:{turf_stats['golden_lane']}｜泥地:{awt_gl_seg}"
