@@ -1888,6 +1888,82 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         c5_dash = {"meta": {"race_date": "2026/12/29"}, "races": [{**sample_race, "race_class": "第五班"}]}
         cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=c5_dash, race_date="2026/12/29")
 
+    def test_p0_surface_weighting_overall_speed_and_beaten_margin(self):
+        from hkjc_quant import compute_last400_profile, parse_beaten_lengths
+
+        self.assertEqual(parse_beaten_lengths("-", "01"), 0.0)
+        self.assertEqual(parse_beaten_lengths("鼻位", "02"), 0.05)
+        self.assertEqual(parse_beaten_lengths("1-1/4", "03"), 1.25)
+        self.assertEqual(parse_beaten_lengths("3/4", "02"), 0.75)
+        self.assertEqual(parse_beaten_lengths("多位", "12"), 12.0)
+
+        std_lookup = {
+            ("ST_TURF", 2000, "第四班"): {"std_sec": 122.0, "std_400": 23.6},
+            ("HV_TURF", 1800, "第四班"): {"std_sec": 110.0, "std_400": 23.8},
+        }
+        # 馬 A：沙田 2000m 貼近標準時間且僅負半馬位；馬 B：同末400秒數但純谷草且大敗 8 個馬位
+        runs_a = [
+            {
+                "日期": "2026/12/15", "馬場跑道": '沙田草地"B+2"', "途程": "2000", "班次": "第四班",
+                "掛牌": "好", "名次": "02", "頭馬距離": "1/2", "完賽秒數": "121.80", "末400秒數": "23.50", "同場末400排名": "2",
+            }
+        ]
+        runs_b = [
+            {
+                "日期": "2026/12/15", "馬場跑道": '跑馬地草地"C"', "途程": "1800", "班次": "第四班",
+                "掛牌": "好", "名次": "10", "頭馬距離": "8", "完賽秒數": "111.80", "末400秒數": "23.50", "同場末400排名": "2",
+            }
+        ]
+        pa = compute_last400_profile(runs_a, [], {}, {}, std_lookup, "ST_TURF", 2000, "第四班", 23.6, enable_p0_surface_speed=True)
+        pb = compute_last400_profile(runs_b, [], {}, {}, std_lookup, "ST_TURF", 2000, "第四班", 23.6, enable_p0_surface_speed=True)
+        self.assertEqual(pa["same_surface_runs"], 1)
+        self.assertEqual(pb["same_surface_runs"], 0)
+        self.assertLess(pa["base_last400"], pb["base_last400"] - 0.15)
+
+    def test_p0_scissor_odds_and_recent_injury_layoff_penalty(self):
+        from hkjc_quant import analyze_race_quant, compute_layoff_days, parse_recent_vet_days
+
+        self.assertEqual(parse_recent_vet_days("極速神影 05/10/2026 左後腿不良於行 22/10/2026", "2027/01/01"), 71)
+        self.assertEqual(compute_layoff_days([{"日期": "2026-09-27"}], "2027/01/01"), 96)
+
+        cards = []
+        hmap = {}
+        rmap = {}
+        tmap = {}
+        for i in range(1, 7):
+            hid = f"H{i}"
+            cards.append({
+                "馬號": str(i), "horse_id": hid, "馬名": f"馬{i}", "原排檔": str(i), "實質檔位": str(i),
+                "負磅": "125", "騎師": "田泰安", "配備": "B", "晨操14日快操": "10", "騎師親試": "否/助手",
+                "馬場欄位": 'ST (草地"B+2"賽道)', "途程": "1400", "班次": "第四班",
+                "獸醫摘要": "馬2 05/10/2026 左後腿不良於行" if i == 2 else "",
+            })
+            hmap[hid] = {"現時評分": "50", "季初評分": "50", "出生地/馬齡": "澳洲 / 4"}
+            rmap[hid] = [{
+                "日期": "2026/09/27" if i == 2 else "2026/12/15",
+                "馬場跑道": '沙田草地"B+2"', "途程": "1400", "班次": "第四班", "掛牌": "好",
+                "名次": "04", "頭馬距離": "2", "實際負磅": "125", "沿途走位": "5 5 5 4",
+                "完賽秒數": "82.20", "末400秒數": "23.10", "同場末400排名": "3",
+            }]
+            tmap[hid] = []
+        # #1 觸發強位置剪刀差 (W11.0 / P1.8)；#2 觸發近期傷癒久休96日無親試；#3 基準對照；#4 60倍自然比例不應誤觸發
+        odds_row = {
+            "獨贏賠率(WIN)": "1:11.0 | 2:5.0 | 3:11.0 | 4:60.0 | 5:8.0 | 6:9.0",
+            "位置賠率(PLA)": "1:1.8 | 2:2.0 | 3:3.5 | 4:11.0 | 5:2.8 | 6:3.0",
+            "熱門變動與落飛提示": "賠率平穩",
+            "連贏完整矩陣(QIN_ALL)": "",
+            "位置Q完整矩陣(QPL_ALL)": "",
+        }
+        res = analyze_race_quant(
+            6, cards, hmap, rmap, tmap, {}, {"草地掛牌": "好地", "直路風向風速": "西北 10km/h"}, odds_row, [], "2027/01/01"
+        )
+        by_no = {x["hno"]: x for x in res["ranked_runners"]}
+        self.assertTrue(any("位置剪刀差真錢" in h for h in by_no["1"]["highlights"]))
+        self.assertTrue(any("傷癒久休96日無親試" in rk for rk in by_no["2"]["risks"]))
+        self.assertFalse(any("位置剪刀差" in h for h in by_no["4"]["highlights"]))
+        self.assertLess(by_no["1"]["adj_last400"], by_no["3"]["adj_last400"])
+        self.assertGreater(by_no["2"]["adj_last400"], by_no["3"]["adj_last400"] + 0.12)
+
 
 if __name__ == "__main__":
     unittest.main()

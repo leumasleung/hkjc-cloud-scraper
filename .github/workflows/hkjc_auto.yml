@@ -196,6 +196,9 @@ jobs:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           RACE_DATE: ${{ github.event.inputs.race_date || '' }}
         run: |
+          set -eo pipefail
+          echo "=== [0/3] Python 單元測試回歸驗證 ===" | tee /tmp/backtest_report.txt
+          python -m unittest discover -s tests -v | tee -a /tmp/backtest_report.txt
           DATE_ARGS=""
           if [ -n "${RACE_DATE}" ]; then
             DATE_ARGS="--dates ${RACE_DATE}"

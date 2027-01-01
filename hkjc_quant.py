@@ -15,6 +15,7 @@ import hashlib
 import math
 import random
 import re
+from datetime import datetime
 from statistics import median, stdev
 from typing import Any
 
@@ -103,6 +104,91 @@ def norm_date(val: Any) -> str:
     if m_dmy:
         return f"{int(m_dmy.group(3)):04d}/{int(m_dmy.group(2)):02d}/{int(m_dmy.group(1)):02d}"
     return ""
+
+
+def parse_beaten_lengths(margin_raw: Any, plc_raw: Any = "") -> float | None:
+    """解析 HKJC 頭馬距離（如 '-', '鼻位', '1-1/4', '3/4', '5-1/2', '多位'）為浮點馬位數。"""
+    plc_s = str(plc_raw or "").strip()
+    if plc_s in ("1", "01", "1平", "DH1"):
+        return 0.0
+    s = str(margin_raw or "").strip()
+    if not s:
+        return None
+    if s in ("-", "--", "0"):
+        return 0.0 if plc_s in ("1", "01", "1平", "DH1") else None
+    special_map = {
+        "鼻位": 0.05,
+        "鼻": 0.05,
+        "短馬頭位": 0.10,
+        "短頭": 0.10,
+        "馬頭位": 0.20,
+        "頭位": 0.20,
+        "頸位": 0.30,
+        "頸": 0.30,
+        "多位": 12.0,
+        "遙遙落後": 15.0,
+    }
+    for k, v in special_map.items():
+        if k in s:
+            return v
+    m_mix = re.match(r"^(\d+)-(\d+)/(\d+)$", s)
+    if m_mix:
+        den = int(m_mix.group(3)) or 1
+        return round(int(m_mix.group(1)) + int(m_mix.group(2)) / den, 2)
+    m_frac = re.match(r"^(\d+)/(\d+)$", s)
+    if m_frac:
+        den = int(m_frac.group(2)) or 1
+        return round(int(m_frac.group(1)) / den, 2)
+    val = safe_float(s)
+    return round(val, 2) if val is not None and val >= 0.0 else None
+
+
+def compute_layoff_days(h_runs: list[dict], target_date: str) -> int | None:
+    """計算距離上仗的休賽天數（嚴格只用已過濾的 target_date 前往績，零洩漏）。"""
+    t_norm = norm_date(target_date)
+    if not t_norm or not h_runs:
+        return None
+    last_norm = norm_date(h_runs[0].get("日期", ""))
+    if not last_norm:
+        return None
+    try:
+        dt_t = datetime.strptime(t_norm, "%Y/%m/%d")
+        dt_l = datetime.strptime(last_norm, "%Y/%m/%d")
+        diff = (dt_t - dt_l).days
+        return diff if diff >= 0 else None
+    except ValueError:
+        return None
+
+
+def parse_recent_vet_days(vet_txt: str, target_date: str) -> int | None:
+    """從獸醫摘要解析最近一次紀錄距離 target_date 的天數（支援 DD/MM/YYYY 與 YYYY/MM/DD）。"""
+    t_norm = norm_date(target_date)
+    if not t_norm or not vet_txt:
+        return None
+    try:
+        dt_t = datetime.strptime(t_norm, "%Y/%m/%d")
+    except ValueError:
+        return None
+    candidates: list[int] = []
+    for m in re.finditer(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", vet_txt):
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            try:
+                diff = (dt_t - datetime(y, mo, d)).days
+                if diff >= 0:
+                    candidates.append(diff)
+            except ValueError:
+                pass
+    for m in re.finditer(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", vet_txt):
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            try:
+                diff = (dt_t - datetime(y, mo, d)).days
+                if diff >= 0:
+                    candidates.append(diff)
+            except ValueError:
+                pass
+    return min(candidates) if candidates else None
 
 
 def filter_records_before_date(
@@ -758,10 +844,15 @@ def compute_last400_profile(
     dist: int,
     r_class: str,
     std_400: float,
+    enable_p0_surface_speed: bool = True,
 ) -> dict:
-    """統計馬匹近仗尾400m平均秒數、平均速度(km/h)、步速標準化均速／峰值與波動度(std)。"""
+    """統計馬匹近仗尾400m平均秒數、平均速度(km/h)、步速標準化均速／峰值與波動度(std)。
+    P0-1 升級：依同場地／相近途程加權，並融合全場總完成時間差與頭馬距離，防止谷草假快馬與包尾刷末段馬誤導。
+    """
     raw_samples: list[float] = []
     norm_samples: list[float] = []
+    sample_weights: list[float] = []
+    same_surface_runs = 0
     best_time_ref = "未有同程完賽紀錄"
 
     for run in (r_runs or [])[:8]:
@@ -774,6 +865,8 @@ def compute_last400_profile(
             else ("HV_TURF" if is_hv_track(run.get("馬場跑道", "")) else "ST_TURF")
         )
         r_cls = _normalize_class_label(run.get("班次", r_class))
+        if r_trk_type == venue_type:
+            same_surface_runs += 1
         if (
             r_dist == dist
             and r_trk_type == venue_type
@@ -788,32 +881,67 @@ def compute_last400_profile(
                 std_lookup, r_trk_type, r_dist or dist, r_cls
             )
             scaled_400 = std_400 + (l400 - run_std_400)
-            if fsec and run_std_sec and "好" in str(run.get("掛牌", "")):
+            going_str = str(run.get("掛牌", ""))
+            if fsec and run_std_sec and "好" in going_str:
                 slow_excess = fsec - run_std_sec
                 if slow_excess > 0.65:
                     scaled_400 += min(0.35, (slow_excess - 0.65) * 0.22)
             rank_400 = safe_int(run.get("同場末400排名"), 6) or 6
             if rank_400 <= 2:
                 scaled_400 -= 0.06
+
+            w_run = 1.0
+            if enable_p0_surface_speed:
+                if r_trk_type == venue_type:
+                    w_surf = 1.00
+                elif (r_trk_type == "ST_AWT") != (venue_type == "ST_AWT"):
+                    w_surf = 0.40
+                else:
+                    w_surf = 0.50
+                d_diff = abs((r_dist or dist) - dist)
+                w_dist = 1.00 if d_diff <= 200 else (0.78 if d_diff <= 400 else 0.55)
+                w_run = round(w_surf * w_dist, 3)
+
+                if fsec and run_std_sec and "好" in going_str:
+                    overall_diff = fsec - run_std_sec
+                    scaled_400 += max(-0.16, min(0.22, overall_diff * 0.09))
+                beaten_l = parse_beaten_lengths(run.get("頭馬距離"), run.get("名次"))
+                if beaten_l is not None:
+                    if beaten_l <= 1.5:
+                        scaled_400 -= 0.05
+                    elif beaten_l >= 5.0:
+                        scaled_400 += min(0.14, (beaten_l - 4.0) * 0.025)
+
             norm_samples.append(scaled_400)
+            sample_weights.append(w_run)
 
     is_unraced = len(r_runs or []) == 0
     if norm_samples:
         raw_avg = sum(raw_samples) / len(raw_samples)
-        norm_avg = sum(norm_samples) / len(norm_samples)
-        norm_best = min(norm_samples)
-        base_last400 = (
-            norm_avg * 0.55 + norm_best * 0.45
-            if len(norm_samples) >= 2
-            else norm_avg
-        )
+        if enable_p0_surface_speed:
+            w_sum = sum(sample_weights) or 1.0
+            norm_avg = sum(s * w for s, w in zip(norm_samples, sample_weights)) / w_sum
+            rel_samples = [s for s, w in zip(norm_samples, sample_weights) if w >= 0.50]
+            norm_best = min(rel_samples) if rel_samples else min(norm_samples)
+            base_last400 = (
+                norm_avg * 0.60 + norm_best * 0.40
+                if len(norm_samples) >= 2
+                else norm_avg
+            )
+        else:
+            norm_avg = sum(norm_samples) / len(norm_samples)
+            norm_best = min(norm_samples)
+            base_last400 = (
+                norm_avg * 0.55 + norm_best * 0.45
+                if len(norm_samples) >= 2
+                else norm_avg
+            )
         if len(norm_samples) >= 2:
             raw_std = stdev(norm_samples)
             last400_std = max(0.18, min(0.55, raw_std))
         else:
             last400_std = 0.36
     else:
-        # 初出馬嚴禁預設比三甲標準更快：採保守基準（再於同場按有往績馬中位數與市場先驗錨定）
         trial_bonus = (
             -0.05
             if (len(trials or []) >= 2 and card.get("騎師親試") == "是")
@@ -832,6 +960,7 @@ def compute_last400_profile(
 
     return {
         "sample_count": len(norm_samples),
+        "same_surface_runs": same_surface_runs,
         "raw_avg_last400": raw_avg_round,
         "raw_best_last400": raw_best_round,
         "avg_speed_kmh": avg_speed_kmh,
@@ -1755,6 +1884,9 @@ def analyze_race_quant(
     base_adj_map: dict[str, float] = {}
     prelim_meta: dict[str, dict] = {}
 
+    enable_p0_surface_speed = bool(opts.get("enable_p0_surface_speed", True))
+    enable_p0_scissor_layoff = bool(opts.get("enable_p0_scissor_layoff", True))
+
     for r in pre_runners:
         hno = r["hno"]
         st_name = runners_by_hno_state[hno]["style"]
@@ -1765,6 +1897,7 @@ def analyze_race_quant(
         prof_stats = compute_last400_profile(
             r["runs"], r["trials"], r["card"], r["prof"],
             std_lookup, venue_type, dist, r_class, std_400,
+            enable_p0_surface_speed=enable_p0_surface_speed,
         )
         profile_map[hno] = prof_stats
         base_last400 = prof_stats["base_last400"]
@@ -1870,11 +2003,46 @@ def analyze_race_quant(
             highlights.append(r["style"]["excuse_note"])
 
         vet_txt = str(r["card"].get("獸醫摘要", "")).strip()
-        if vet_txt and any(k in vet_txt for k in ("流鼻血", "心律不正常", "不良於行", "喘鳴")):
-            adj += 0.09
-            risks.append(f"獸醫紀錄留意({vet_txt[:22]})")
-
         w_odd = r["win_odds"]
+        p_odd = r["pla_odds"]
+        if enable_p0_scissor_layoff:
+            # P0-2A：近期獸醫傷患 × 久休天數交叉動態懲罰（防久休傷癒馬被誤當鐵膽，亦不誤殺陳年舊傷）
+            layoff_days = compute_layoff_days(r["runs"], target_date)
+            vet_days = parse_recent_vet_days(vet_txt, target_date) if vet_txt else None
+            severe_vet = bool(
+                vet_txt
+                and any(k in vet_txt for k in ("流鼻血", "心律不正常", "不良於行", "韌帶", "骨折", "喘鳴"))
+            )
+            if severe_vet:
+                is_recent_vet = vet_days is None or vet_days <= 150
+                if is_recent_vet and layoff_days is not None and layoff_days >= 60 and not j_trial:
+                    adj += 0.18
+                    risks.append(f"傷癒久休{layoff_days}日無親試({vet_txt[:16]})")
+                elif is_recent_vet:
+                    adj += 0.10
+                    risks.append(f"近期獸醫紀錄留意({vet_txt[:20]})")
+                else:
+                    adj += 0.04
+            elif layoff_days is not None and layoff_days >= 75 and fast_work <= 10 and not j_trial:
+                fresh_stats = parse_record_stats(r["prof"].get("久休復出戰績"))
+                if not (fresh_stats["starts"] >= 2 and fresh_stats["top3_rate"] >= 0.40):
+                    adj += 0.07
+                    risks.append(f"久休{layoff_days}日快操偏少無親試")
+
+            # P0-2B：WIN/PLA 位置剪刀差聰明錢偵測（防 60x/12x 自然比例雜訊，鎖定 9–30x 但位置壓至 <=2.8x）
+            if w_odd is not None and p_odd is not None and p_odd > 1.0:
+                wp_ratio = w_odd / p_odd
+                if 9.0 <= w_odd <= 30.0 and p_odd <= 2.2 and wp_ratio >= 4.8:
+                    adj -= 0.10
+                    highlights.append(f"位置剪刀差真錢(W{w_odd:.0f}/P{p_odd:.1f})")
+                elif 10.0 <= w_odd <= 30.0 and p_odd <= 2.8 and wp_ratio >= 5.5:
+                    adj -= 0.06
+                    highlights.append(f"位置剪刀差留意(W{w_odd:.0f}/P{p_odd:.1f})")
+        else:
+            if vet_txt and any(k in vet_txt for k in ("流鼻血", "心律不正常", "不良於行", "喘鳴")):
+                adj += 0.09
+                risks.append(f"獸醫紀錄留意({vet_txt[:22]})")
+
         if r["is_steamer"]:
             if w_odd is None or w_odd <= 12.0:
                 adj -= 0.11
