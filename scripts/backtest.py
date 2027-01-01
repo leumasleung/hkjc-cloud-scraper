@@ -544,10 +544,12 @@ def format_backtest_report(report: dict, verbose: bool = False) -> str:
 
 
 ABLATION_PRESETS: list[tuple[str, bool, dict]] = [
-    ("OLD_V64", True, {"softmax_temp": 0.34, "phys_market_weight": 0.55}),
-    ("NEW_DEFAULT", True, {}),
-    ("NEW_HV_ONLY", True, {"bias_scale_map": {"HV_TURF": 1.0, "ST_TURF": 0.0, "ST_AWT": 0.0}}),
-    ("NEW_NO_BIAS", False, {}),
+    ("V641_BASE", True, {"enable_p0_surface_speed": False, "enable_p0_scissor_layoff": False}),
+    ("P0_SURF_ONLY", True, {"enable_p0_surface_speed": True, "enable_p0_scissor_layoff": False}),
+    ("P0_SCIS_ONLY", True, {"enable_p0_surface_speed": False, "enable_p0_scissor_layoff": True}),
+    ("P0_BOTH", True, {"enable_p0_surface_speed": True, "enable_p0_scissor_layoff": True}),
+    ("P0_NO_BIAS", False, {"enable_p0_surface_speed": True, "enable_p0_scissor_layoff": True}),
+    ("OLD_V64", True, {"softmax_temp": 0.34, "phys_market_weight": 0.55, "enable_p0_surface_speed": False, "enable_p0_scissor_layoff": False}),
 ]
 
 
@@ -575,7 +577,10 @@ def run_ablation_suite(
 def format_ablation_table(results: list[dict]) -> str:
     if not results:
         return "無消融實驗結果。"
-    base_rep = next((r["report"] for r in results if r["name"] == "OLD_V64"), results[0]["report"])
+    base_rep = next(
+        (r["report"] for r in results if r["name"] == "V641_BASE"),
+        next((r["report"] for r in results if r["name"] == "OLD_V64"), results[0]["report"]),
+    )
     bs = base_rep["summary"]
     base_brier = bs["brier_score"]
     base_ll = bs["log_loss"]
@@ -614,7 +619,7 @@ def format_ablation_table(results: list[dict]) -> str:
         for b in item["report"]["calibration"]:
             lines.append(f"    {b['bucket']:7s}: n={b['count']:3d} | 預測 {b['avg_pred_pct']:5.2f}% vs 實測 {b['actual_win_pct']:5.2f}%")
 
-    for target_name in ("NEW_DEFAULT", "NEW_HV_ONLY"):
+    for target_name in ("V641_BASE", "P0_SCIS_ONLY"):
         item = next((x for x in results if x["name"] == target_name), None)
         if not item:
             continue
