@@ -619,7 +619,7 @@ def format_ablation_table(results: list[dict]) -> str:
         for b in item["report"]["calibration"]:
             lines.append(f"    {b['bucket']:7s}: n={b['count']:3d} | 預測 {b['avg_pred_pct']:5.2f}% vs 實測 {b['actual_win_pct']:5.2f}%")
 
-    for target_name in ("V641_BASE", "P0_BOTH"):
+    for target_name in ("V641_BASE", "P0_SCIS_ONLY"):
         item = next((x for x in results if x["name"] == target_name), None)
         if not item:
             continue

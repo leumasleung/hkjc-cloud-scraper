@@ -844,7 +844,7 @@ def compute_last400_profile(
     dist: int,
     r_class: str,
     std_400: float,
-    enable_p0_surface_speed: bool = True,
+    enable_p0_surface_speed: bool = False,
 ) -> dict:
     """統計馬匹近仗尾400m平均秒數、平均速度(km/h)、步速標準化均速／峰值與波動度(std)。
     P0-1 升級：依同場地／相近途程加權，並融合全場總完成時間差與頭馬距離，防止谷草假快馬與包尾刷末段馬誤導。
@@ -1882,7 +1882,7 @@ def analyze_race_quant(
     base_adj_map: dict[str, float] = {}
     prelim_meta: dict[str, dict] = {}
 
-    enable_p0_surface_speed = bool(opts.get("enable_p0_surface_speed", True))
+    enable_p0_surface_speed = bool(opts.get("enable_p0_surface_speed", False))
     enable_p0_scissor_layoff = bool(opts.get("enable_p0_scissor_layoff", True))
 
     for r in pre_runners:
