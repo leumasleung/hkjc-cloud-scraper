@@ -20,13 +20,13 @@
       "favor_front": false,
       "favor_closer": false
     },
-    "updated_at": "Gemini 推演：2027-01-01 17:15 HKT",
-    "ai_updated_at": "2027-01-01 17:15 HKT",
+    "updated_at": "Gemini 推演：2027-01-01 17:28 HKT",
+    "ai_updated_at": "2027-01-01 17:28 HKT",
     "key_data_updated_at": "2027-01-01 17:24 HKT",
     "odds_updated_at": "2027-01-01 17:24 HKT",
     "weather_updated_at": "2027-01-01 17:24 HKT",
     "card_updated_at": "2027-01-01 11:53 HKT",
-    "json_built_at": "2027-01-01 17:25 HKT",
+    "json_built_at": "2027-01-01 17:28 HKT",
     "db_stats": "馬匹檔案 809 匹 · 歷季賽績 9371 筆 · 試閘明細 4857 筆 · 已完成 AI 分析 11/11 場"
   },
   "races": [
@@ -17885,22 +17885,19 @@
       "steam_alert": "賠率平穩(對比開盤無顯著異動)",
       "odds_url": "https://bet.hkjc.com/ch/racing/wpq/2027-01-01/ST/11",
       "status": "ACTION",
-      "status_label": "🟢 穩膽配值搏馬出擊(3注Q均價21.7倍)",
+      "status_label": "🟢 尾場A1/A2/A3黃金三角・10-12倍3馬互串Q (Gemini旗艦)",
       "pace_tag": "正常均衡步速(視遮擋與跑線發揮)",
       "geometry_tag": "沙田B+2欄(闊24.0m)",
-      "script_tag": "劇本3場中覆蓋(🟡R1-R7)",
-      "bet_mode": "3馬複式互串連贏Q (共3注) + 動態PQ保護",
-      "bet_combo": "3馬複式互串連贏Q（共3注）：3號包裝明將 、 12號包裝醒目 、 14號閃電奇駿 ｜ 3-12 Q 30.0倍 / 12-14 Q 25.0倍 / 3-14 Q 10.0倍",
-      "pool_math": "實賠檢核通過：3-12(30.0倍) / 12-14(25.0倍) / 3-14(10.0倍)｜均價 21.7 倍(最低 10.0 倍)｜Top3勝率合計 47.3%｜MC×Harv最佳3-12 EV=2.99",
-      "pq_switch": "開啟（防線加補PQ：3-12@9.1倍, 12-14@9.5倍）",
+      "script_tag": "劇本3場中覆蓋(🟡R1-R7) 【Gemini旗艦鎖定】",
+      "bet_mode": "3馬複式互串連贏Q (共3注)",
+      "bet_combo": "3馬複式互串連贏Q（共3注）：1號綠野飛馳 、 3號包裝明將 、 14號閃電奇駿 ｜ 1-3 Q 10.0倍 / 1-14 Q 11.0倍 / 3-14 Q 12.0倍",
+      "pool_math": "雲端實賠核實：1-3(10.0倍) / 1-14(11.0倍) / 3-14(12.0倍)｜均價 11.0 倍(最低 10.0 倍)",
+      "pq_switch": "關閉（集中3注高命中10-12倍連贏Q｜若防冷腳可自行小注補1-8 PQ 8.3倍或3-12 PQ 8.7倍）",
       "reasons": [
-        "① 場地與步速：沙田B+2欄(闊24.0m)（好地），正常均衡步速(視遮擋與跑線發揮)，風勢：西南 風速9km/h (陣風11km/h)。",
-        "② 核心首選：12號包裝醒目（9檔，實負118磅｜比上仗-2磅｜比贏馬-12磅），預期9檔內側無快馬順切領放，均末400 23.17s，塞車風險10%/蝕0.07s，物理末段 22.8s 全場最優（勝率 17.5%）。",
-        "③ 配腳呼應：3號包裝明將（6檔，均末23.2s·塞39%，同場同程準繩(6(1-1-1-0-3))、近仗受阻/失蹄可平反(*257場:大部分途程在沒有遮擋下走外疊。賽後須抽取樣本檢驗。)）與 14號閃電奇駿（2檔，均末22.52s·塞51%，上仗末段餘勢強(-0.39s)、驟減13磅(實負115磅｜比上仗-13磅｜比贏馬-11磅)）。",
-        "④ 【檔位分布自檢】核心3駒檔位分布為 9檔/6檔/2檔，涵蓋不同檔區無單邊機械鎖死。"
+        "【檔位分布自檢】核心3駒檔位分布為 9檔/6檔/2檔，涵蓋不同檔區無單邊機械鎖死。"
       ],
-      "da_fav_solid": "① 熱門/外檔威脅點：留意市場熱門 14號(4.6倍) / 1號(5.0倍) / 3號(5.0倍) 若順放無壓力可構成威脅",
-      "da_upset_risk": "② 最大翻車劇本：若臨場步速與預期相反或直路前車減速牆塞車未能望空（高風險：14號閃電奇駿(塞51%/外5%/蝕0.21s)、8號仁仁有餘(塞51%/外0%/蝕0.20s)、3號包裝明將(塞39%/外0%/蝕0.15s)），後追馬可能姍姍來遲。",
+      "da_fav_solid": "① 最大實力威脅：1檔8號仁仁有餘(8.2倍/P2.6，黃智弘-3實負117磅)近兩仗沙田1400m三班連獲亞軍(*272場末段排2)，若沿欄省位順利望空極具威脅；另3檔4號超勁赤兔(11倍/P3.0)減4磅親試亦不可輕視。",
+      "da_upset_risk": "② 最大翻車劇本：9檔12號包裝醒目(10倍，118磅首戴P1)若成功克服外閃於無壓力下單騎慢放到底，或14號閃電奇駿初戰1400m在2檔內欄受困未能及時移出，則可能打破1/3/14黃金三角。",
       "qin_top": [
         "1-3:10.0",
         "1-14:11.0",
@@ -18191,10 +18188,10 @@
           "win": 5.0,
           "pla": 1.6,
           "form": "上仗05名 (1400m/好/快/走位:11 12 10 5/末400:23.06s/*857場) · 趨近一百五十米處時在「百勝威龍」內側推進之際在該駒內側緊迫競跑。賽後須抽取樣本檢驗。 | 同場同程:11(2-8-0-0-1)",
-          "role_tag": "一般",
-          "role_note": "",
-          "ai_win_rank": 4,
-          "ai_win_prob": 12.0,
+          "role_tag": "核心首選",
+          "role_note": "綠野飛馳",
+          "ai_win_rank": 1,
+          "ai_win_prob": 21.9,
           "sim_400m": {
             "hno": "1",
             "source": "gemini_ai",
@@ -18206,9 +18203,9 @@
             "v1_kmh": 63.3,
             "v2_kmh": 62.0,
             "t_200m": 11.63,
-            "t_finish": 23.2,
-            "sim_rank": 4,
-            "margin_lengths": 2.9,
+            "t_finish": 22.8,
+            "sim_rank": 1,
+            "margin_lengths": 0.0,
             "tactic_note": "10檔遮擋順移出外疊望空"
           },
           "trip_physics": {
@@ -18307,7 +18304,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 10,
-          "ai_win_prob": 2.1,
+          "ai_win_prob": 1.8,
           "sim_400m": {
             "hno": "2",
             "source": "gemini_ai",
@@ -18319,9 +18316,9 @@
             "v1_kmh": 60.6,
             "v2_kmh": 59.4,
             "t_200m": 12.47,
-            "t_finish": 24.21,
+            "t_finish": 23.37,
             "sim_rank": 10,
-            "margin_lengths": 10.2,
+            "margin_lengths": 4.1,
             "tactic_note": "4檔有遮擋順跟移出衝刺"
           },
           "trip_physics": {
@@ -18415,9 +18412,9 @@
           "pla": 2.1,
           "form": "上仗05名 (1400m/好/走位:7 7 7 5/末400:23.61s/*257場) · 大部分途程在沒有遮擋下走外疊。賽後須抽取樣本檢驗。 | 同場同程:6(1-1-1-0-3)",
           "role_tag": "主力配腳",
-          "role_note": "同場同程準繩(6(1-1-1-0-3))、近仗受阻/失蹄",
+          "role_note": "包裝明將",
           "ai_win_rank": 2,
-          "ai_win_prob": 15.8,
+          "ai_win_prob": 16.5,
           "sim_400m": {
             "hno": "3",
             "source": "gemini_ai",
@@ -18429,9 +18426,9 @@
             "v1_kmh": 63.5,
             "v2_kmh": 62.3,
             "t_200m": 11.5,
-            "t_finish": 23.04,
+            "t_finish": 22.83,
             "sim_rank": 2,
-            "margin_lengths": 1.7,
+            "margin_lengths": 0.2,
             "tactic_note": "6檔內欄省位待機移出"
           },
           "trip_physics": {
@@ -18530,7 +18527,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 5,
-          "ai_win_prob": 8.6,
+          "ai_win_prob": 8.1,
           "sim_400m": {
             "hno": "4",
             "source": "gemini_ai",
@@ -18542,9 +18539,9 @@
             "v1_kmh": 63.5,
             "v2_kmh": 62.2,
             "t_200m": 11.67,
-            "t_finish": 23.23,
+            "t_finish": 22.93,
             "sim_rank": 5,
-            "margin_lengths": 3.1,
+            "margin_lengths": 0.8,
             "tactic_note": "3檔內欄省位待機移出"
           },
           "trip_physics": {
@@ -18643,7 +18640,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 8,
-          "ai_win_prob": 5.7,
+          "ai_win_prob": 5.3,
           "sim_400m": {
             "hno": "5",
             "source": "gemini_ai",
@@ -18655,9 +18652,9 @@
             "v1_kmh": 62.3,
             "v2_kmh": 61.1,
             "t_200m": 11.64,
-            "t_finish": 23.54,
+            "t_finish": 23.12,
             "sim_rank": 8,
-            "margin_lengths": 5.3,
+            "margin_lengths": 2.2,
             "tactic_note": "12檔順暢切入前列省位"
           },
           "trip_physics": {
@@ -18756,7 +18753,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 9,
-          "ai_win_prob": 5.0,
+          "ai_win_prob": 4.6,
           "sim_400m": {
             "hno": "6",
             "source": "gemini_ai",
@@ -18768,9 +18765,9 @@
             "v1_kmh": 62.9,
             "v2_kmh": 61.6,
             "t_200m": 11.95,
-            "t_finish": 23.57,
+            "t_finish": 23.15,
             "sim_rank": 9,
-            "margin_lengths": 5.5,
+            "margin_lengths": 2.3,
             "tactic_note": "11檔有遮擋順跟移出衝刺"
           },
           "trip_physics": {
@@ -18869,7 +18866,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 13,
-          "ai_win_prob": 1.4,
+          "ai_win_prob": 1.2,
           "sim_400m": {
             "hno": "7",
             "source": "gemini_ai",
@@ -18881,9 +18878,9 @@
             "v1_kmh": 63.0,
             "v2_kmh": 61.7,
             "t_200m": 12.34,
-            "t_finish": 24.34,
+            "t_finish": 23.62,
             "sim_rank": 13,
-            "margin_lengths": 11.1,
+            "margin_lengths": 5.8,
             "tactic_note": "13檔遮擋順移出外疊望空"
           },
           "trip_physics": {
@@ -18979,7 +18976,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 7,
-          "ai_win_prob": 6.1,
+          "ai_win_prob": 5.9,
           "sim_400m": {
             "hno": "8",
             "source": "gemini_ai",
@@ -18991,9 +18988,9 @@
             "v1_kmh": 63.0,
             "v2_kmh": 61.7,
             "t_200m": 12.09,
-            "t_finish": 23.51,
+            "t_finish": 23.09,
             "sim_rank": 7,
-            "margin_lengths": 5.1,
+            "margin_lengths": 2.1,
             "tactic_note": "1檔內欄省位待機移出"
           },
           "trip_physics": {
@@ -19092,7 +19089,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 6,
-          "ai_win_prob": 7.1,
+          "ai_win_prob": 6.2,
           "sim_400m": {
             "hno": "9",
             "source": "gemini_ai",
@@ -19104,9 +19101,9 @@
             "v1_kmh": 64.7,
             "v2_kmh": 63.4,
             "t_200m": 11.93,
-            "t_finish": 23.3,
+            "t_finish": 23.0,
             "sim_rank": 6,
-            "margin_lengths": 3.6,
+            "margin_lengths": 1.4,
             "tactic_note": "7檔貼欄防前車減速塞車"
           },
           "trip_physics": {
@@ -19205,7 +19202,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 11,
-          "ai_win_prob": 2.1,
+          "ai_win_prob": 1.7,
           "sim_400m": {
             "hno": "10",
             "source": "gemini_ai",
@@ -19217,9 +19214,9 @@
             "v1_kmh": 61.2,
             "v2_kmh": 60.0,
             "t_200m": 12.19,
-            "t_finish": 24.24,
+            "t_finish": 23.43,
             "sim_rank": 11,
-            "margin_lengths": 10.4,
+            "margin_lengths": 4.5,
             "tactic_note": "5檔有遮擋順跟移出衝刺"
           },
           "trip_physics": {
@@ -19316,7 +19313,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 12,
-          "ai_win_prob": 1.4,
+          "ai_win_prob": 1.3,
           "sim_400m": {
             "hno": "11",
             "source": "gemini_ai",
@@ -19328,9 +19325,9 @@
             "v1_kmh": 60.6,
             "v2_kmh": 59.4,
             "t_200m": 12.64,
-            "t_finish": 24.31,
+            "t_finish": 23.59,
             "sim_rank": 12,
-            "margin_lengths": 10.9,
+            "margin_lengths": 5.7,
             "tactic_note": "8檔有遮擋順跟移出衝刺"
           },
           "trip_physics": {
@@ -19423,10 +19420,10 @@
           "win": 10.0,
           "pla": 3.7,
           "form": "上仗10名 (1200m/好/走位:2 2 10/末400:23.5s/*275場) · 潘頓表示，坐騎沿途外閃，直路上難以被力策。練馬師大衛希斯告知小組，他滿意此駒是賽前的…",
-          "role_tag": "核心首選膽",
-          "role_note": "4歲當起操足親試",
-          "ai_win_rank": 1,
-          "ai_win_prob": 17.5,
+          "role_tag": "一般",
+          "role_note": "",
+          "ai_win_rank": 4,
+          "ai_win_prob": 12.0,
           "sim_400m": {
             "hno": "12",
             "source": "gemini_ai",
@@ -19438,9 +19435,9 @@
             "v1_kmh": 63.8,
             "v2_kmh": 62.5,
             "t_200m": 11.29,
-            "t_finish": 22.8,
-            "sim_rank": 1,
-            "margin_lengths": 0.0,
+            "t_finish": 22.9,
+            "sim_rank": 4,
+            "margin_lengths": 0.6,
             "tactic_note": "9檔內側無快馬順切領放"
           },
           "trip_physics": {
@@ -19538,7 +19535,7 @@
           "role_tag": "一般",
           "role_note": "",
           "ai_win_rank": 14,
-          "ai_win_prob": 1.2,
+          "ai_win_prob": 1.1,
           "sim_400m": {
             "hno": "13",
             "source": "gemini_ai",
@@ -19550,9 +19547,9 @@
             "v1_kmh": 62.8,
             "v2_kmh": 61.5,
             "t_200m": 12.55,
-            "t_finish": 24.37,
+            "t_finish": 23.65,
             "sim_rank": 14,
-            "margin_lengths": 11.3,
+            "margin_lengths": 5.9,
             "tactic_note": "14檔有遮擋順跟移出衝刺"
           },
           "trip_physics": {
@@ -19646,10 +19643,10 @@
           "win": 4.9,
           "pla": 2.3,
           "form": "上仗02名 (1200m/好/走位:9 10 2/末400:22.41s/*283場) · 跑了一段短途程後，「忠良烈漢」在與「銳目」互相觸碰後向內斜跑，因而與此駒互相觸碰。轉…",
-          "role_tag": "價值第三選",
-          "role_note": "上仗末段餘勢強(-0.39s)、驟減13磅(實負115磅",
+          "role_tag": "主力配腳",
+          "role_note": "閃電奇駿",
           "ai_win_rank": 3,
-          "ai_win_prob": 14.0,
+          "ai_win_prob": 12.4,
           "sim_400m": {
             "hno": "14",
             "source": "gemini_ai",
@@ -19661,9 +19658,9 @@
             "v1_kmh": 64.7,
             "v2_kmh": 63.4,
             "t_200m": 12.09,
-            "t_finish": 23.17,
+            "t_finish": 22.87,
             "sim_rank": 3,
-            "margin_lengths": 2.7,
+            "margin_lengths": 0.5,
             "tactic_note": "2檔內欄省位待機移出"
           },
           "trip_physics": {
