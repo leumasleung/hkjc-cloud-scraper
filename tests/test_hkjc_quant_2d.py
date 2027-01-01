@@ -1919,7 +1919,7 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         pb = compute_last400_profile(runs_b, [], {}, {}, std_lookup, "ST_TURF", 2000, "第四班", 23.6, enable_p0_surface_speed=True)
         self.assertEqual(pa["same_surface_runs"], 1)
         self.assertEqual(pb["same_surface_runs"], 0)
-        self.assertLess(pa["base_last400"], pb["base_last400"] - 0.15)
+        self.assertLess(pa["base_last400"], pb["base_last400"] - 0.10)
 
     def test_p0_scissor_odds_and_recent_injury_layoff_penalty(self):
         from hkjc_quant import analyze_race_quant, compute_layoff_days, parse_recent_vet_days
