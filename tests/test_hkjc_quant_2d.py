@@ -1761,10 +1761,11 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         }
         ab_res = run_ablation_suite(sheets, dates=["2026/12/26"])
         self.assertEqual(len(ab_res), len(ABLATION_PRESETS))
-        self.assertEqual(len(ab_res), 4)
+        self.assertEqual(len(ab_res), 6)
         tbl = format_ablation_table(ab_res)
         self.assertIn("OLD_V64", tbl)
-        self.assertIn("NEW_DEFAULT", tbl)
+        self.assertIn("V641_BASE", tbl)
+        self.assertIn("P0_BOTH", tbl)
         self.assertIn("ECE%", tbl)
         self.assertIn("Brier 最佳 2 組", tbl)
 
