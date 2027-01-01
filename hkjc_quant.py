@@ -144,24 +144,36 @@ def parse_beaten_lengths(margin_raw: Any, plc_raw: Any = "") -> float | None:
 
 
 def compute_layoff_days(h_runs: list[dict], target_date: str) -> int | None:
-    """計算距離上仗的休賽天數（嚴格只用已過濾的 target_date 前往績，零洩漏）。"""
+    """計算距離上仗的休賽天數（掃描全部 target_date 前往績取最近日期，不依賴表列排序，零洩漏）。"""
     t_norm = norm_date(target_date)
     if not t_norm or not h_runs:
         return None
-    last_norm = norm_date(h_runs[0].get("日期", ""))
-    if not last_norm:
-        return None
     try:
         dt_t = datetime.strptime(t_norm, "%Y/%m/%d")
-        dt_l = datetime.strptime(last_norm, "%Y/%m/%d")
-        diff = (dt_t - dt_l).days
-        return diff if diff >= 0 else None
     except ValueError:
         return None
+    diffs: list[int] = []
+    for run in h_runs:
+        r_norm = norm_date(run.get("日期", ""))
+        if not r_norm or r_norm >= t_norm:
+            continue
+        try:
+            diff = (dt_t - datetime.strptime(r_norm, "%Y/%m/%d")).days
+            if diff >= 0:
+                diffs.append(diff)
+        except ValueError:
+            continue
+    return min(diffs) if diffs else None
 
 
-def parse_recent_vet_days(vet_txt: str, target_date: str) -> int | None:
-    """從獸醫摘要解析最近一次紀錄距離 target_date 的天數（支援 DD/MM/YYYY 與 YYYY/MM/DD）。"""
+def parse_recent_vet_days(
+    vet_txt: str,
+    target_date: str,
+    keywords: tuple[str, ...] | None = None,
+) -> int | None:
+    """從獸醫摘要解析最近一次紀錄距離 target_date 的天數（支援 DD/MM/YYYY 與 YYYY/MM/DD）。
+    若傳入 keywords，優先僅解析包含關鍵字之分句，避免近期例行檢查覆蓋陳年舊傷日期。
+    """
     t_norm = norm_date(target_date)
     if not t_norm or not vet_txt:
         return None
@@ -169,25 +181,37 @@ def parse_recent_vet_days(vet_txt: str, target_date: str) -> int | None:
         dt_t = datetime.strptime(t_norm, "%Y/%m/%d")
     except ValueError:
         return None
-    candidates: list[int] = []
-    for m in re.finditer(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", vet_txt):
-        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if 1 <= mo <= 12 and 1 <= d <= 31:
-            try:
-                diff = (dt_t - datetime(y, mo, d)).days
-                if diff >= 0:
-                    candidates.append(diff)
-            except ValueError:
-                pass
-    for m in re.finditer(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", vet_txt):
-        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if 1 <= mo <= 12 and 1 <= d <= 31:
-            try:
-                diff = (dt_t - datetime(y, mo, d)).days
-                if diff >= 0:
-                    candidates.append(diff)
-            except ValueError:
-                pass
+
+    def _scan_dates(txt: str) -> list[int]:
+        out: list[int] = []
+        for m in re.finditer(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", txt):
+            d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if 1 <= mo <= 12 and 1 <= d <= 31:
+                try:
+                    diff = (dt_t - datetime(y, mo, d)).days
+                    if diff >= 0:
+                        out.append(diff)
+                except ValueError:
+                    pass
+        for m in re.finditer(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", txt):
+            y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if 1 <= mo <= 12 and 1 <= d <= 31:
+                try:
+                    diff = (dt_t - datetime(y, mo, d)).days
+                    if diff >= 0:
+                        out.append(diff)
+                except ValueError:
+                    pass
+        return out
+
+    if keywords:
+        clauses = [c.strip() for c in re.split(r"[|;\n；。]+", vet_txt) if c.strip()]
+        matched_clauses = [c for c in clauses if any(k in c for k in keywords)]
+        matched_dates = [d for c in matched_clauses for d in _scan_dates(c)]
+        if matched_dates:
+            return min(matched_dates)
+
+    candidates = _scan_dates(vet_txt)
     return min(candidates) if candidates else None
 
 
@@ -2005,11 +2029,12 @@ def analyze_race_quant(
         p_odd = r["pla_odds"]
         if enable_p0_scissor_layoff:
             # P0-2A：近期獸醫傷患 × 久休天數交叉動態懲罰（防久休傷癒馬被誤當鐵膽，亦不誤殺陳年舊傷）
+            severe_vet_kw = ("流鼻血", "心律不正常", "不良於行", "韌帶", "骨折", "喘鳴")
             layoff_days = compute_layoff_days(r["runs"], target_date)
-            vet_days = parse_recent_vet_days(vet_txt, target_date) if vet_txt else None
+            vet_days = parse_recent_vet_days(vet_txt, target_date, keywords=severe_vet_kw) if vet_txt else None
             severe_vet = bool(
                 vet_txt
-                and any(k in vet_txt for k in ("流鼻血", "心律不正常", "不良於行", "韌帶", "骨折", "喘鳴"))
+                and any(k in vet_txt for k in severe_vet_kw)
             )
             if severe_vet:
                 is_recent_vet = vet_days is None or vet_days <= 150
@@ -2864,11 +2889,12 @@ def evaluate_pool_betting(
 
 
 def _summarize_postmortem_surface(records: list[dict], include_conf_tag: bool = False) -> dict:
-    """統計單一場地（草地或泥地）之跑線與步速傾向；沙田 1000m 直路賽自動剔除於轉彎檔位統計之外。"""
+    """統計單一場地（草地或泥地）之跑線與步速傾向；沙田 1000m 直路賽及少於 10 匹馬之賽事自動剔除於轉彎檔位統計之外。"""
     n_all = len(records)
-    turn_records = [rec for rec in records if not rec["is_st1000"]]
+    turn_records = [rec for rec in records if (not rec["is_st1000"]) and (not rec.get("is_small_field"))]
     n_turn = len(turn_records)
-    n_st1000 = n_all - n_turn
+    n_st1000 = sum(1 for rec in records if rec["is_st1000"])
+    n_small = sum(1 for rec in records if (not rec["is_st1000"]) and rec.get("is_small_field"))
 
     win_draws = [rec["w_draw"] for rec in turn_records]
     top2_draws = [d for rec in turn_records for d in rec["t2_draws"]]
@@ -2879,15 +2905,20 @@ def _summarize_postmortem_surface(records: list[dict], include_conf_tag: bool = 
 
     avg_win_draw = round(sum(win_draws) / n_turn, 2) if n_turn else None
     avg_top2_draw = round(sum(top2_draws) / max(1, len(top2_draws)), 2) if n_turn else None
-    excl_note = f"，已剔除{n_st1000}場1000m直路" if n_st1000 > 0 else ""
+    excl_parts = []
+    if n_st1000 > 0:
+        excl_parts.append(f"{n_st1000}場1000m直路")
+    if n_small > 0:
+        excl_parts.append(f"{n_small}場少於10駒賽事")
+    excl_note = f"，已剔除{'、'.join(excl_parts)}" if excl_parts else ""
 
     if n_turn < 3:
         conf = "⚪"
         direction = "neutral"
         if n_st1000 > 0:
-            golden_lane = f"直路1000m不納入轉彎檔位偏移（轉彎樣本{n_turn}場，未滿3場維持均衡觀察）"
+            golden_lane = f"直路1000m不納入轉彎檔位偏移（轉彎樣本{n_turn}場，未滿3場維持均衡觀察{excl_note}）"
         else:
-            golden_lane = f"樣本不足（僅完成{n_turn}場轉彎賽，需滿3場方啟用偏移）"
+            golden_lane = f"樣本不足（僅完成{n_turn}場轉彎賽，需滿3場方啟用偏移{excl_note}）"
     elif n_turn >= 4 and (avg_win_draw >= 6.5 or outer_top2_races >= math.ceil(n_turn * 0.75)):
         conf = "🔴"
         direction = "outer"
@@ -2925,6 +2956,7 @@ def _summarize_postmortem_surface(records: list[dict], include_conf_tag: bool = 
         "n_all": n_all,
         "n_turn": n_turn,
         "n_st1000": n_st1000,
+        "n_small_field": n_small,
         "avg_win_draw": avg_win_draw,
         "avg_top2_draw": avg_top2_draw,
         "outer_top2_races": outer_top2_races,
@@ -2966,7 +2998,16 @@ def analyze_inday_postmortem_quant(
         if plc and 1 <= plc <= 14:
             races_done.setdefault(rno, []).append({**r, "_plc": plc, "_card": c_row})
 
-    done_rnos = sorted(rno for rno, items in races_done.items() if len(items) >= 4)
+    starters_by_rno: dict[int, int] = {}
+    for c in today_cards:
+        crno = safe_int(c.get("場次"))
+        if crno:
+            starters_by_rno[crno] = starters_by_rno.get(crno, 0) + 1
+
+    done_rnos = sorted(
+        rno for rno, items in races_done.items()
+        if len(items) >= 4 and {1, 2}.issubset({x["_plc"] for x in items})
+    )
     if len(done_rnos) < 2:
         return None
 
@@ -2996,6 +3037,7 @@ def analyze_inday_postmortem_quant(
             "dist": r_dist,
             "is_awt": r_is_awt,
             "is_st1000": r_is_st1000,
+            "is_small_field": starters_by_rno.get(rno, len(items)) < 10,
             "w_draw": w_draw,
             "t2_draws": t2_draws,
             "w_early": w_early,

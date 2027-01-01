@@ -889,10 +889,18 @@ class TestHkjcQuant2D(unittest.TestCase):
         today_cards = []
         all_runs = []
 
-        def _add_race(rno: int, course: str, dist: int, win_draw: int, runnerup_draw: int):
-            for hno in range(1, 5):
+        def _add_race(
+            rno: int,
+            course: str,
+            dist: int,
+            win_draw: int,
+            runnerup_draw: int,
+            field_size: int = 10,
+            skip_winner: bool = False,
+        ):
+            for hno in range(1, field_size + 1):
                 bno = f"T{rno:02d}{hno}"
-                draw = win_draw if hno == 1 else (runnerup_draw if hno == 2 else 5 + hno)
+                draw = win_draw if hno == 1 else (runnerup_draw if hno == 2 else (hno if hno not in (win_draw, runnerup_draw) else min(14, 10 + hno % 4)))
                 today_cards.append({
                     "賽日": target_date,
                     "場次": str(rno),
@@ -902,16 +910,18 @@ class TestHkjcQuant2D(unittest.TestCase):
                     "馬號": str(hno),
                     "實質檔位": str(draw),
                 })
+                if skip_winner and hno == 1:
+                    continue
                 all_runs.append({
                     "日期": target_date,
                     "烙號": bno,
                     "馬名": f"馬{rno}_{hno}",
                     "名次": f"{hno:02d}",
                     "檔位": str(draw),
-                    "沿途走位": "5 5 4 1" if hno == 1 else f"{hno + 2} {hno + 2} {hno}",
+                    "沿途走位": "5 5 4 1" if hno == 1 else f"{min(14, hno + 2)} {min(14, hno + 2)} {hno}",
                 })
 
-        # R1-R3 草地 1400m：內檔主導 (1, 2, 2)
+        # R1-R3 草地 1400m：內檔主導 (1, 2, 2)，各 10 匹
         _add_race(1, 'ST (草地"A"賽道)', 1400, 1, 2)
         _add_race(2, 'ST (草地"A"賽道)', 1400, 2, 3)
         _add_race(3, 'ST (草地"A"賽道)', 1400, 2, 1)
@@ -920,10 +930,18 @@ class TestHkjcQuant2D(unittest.TestCase):
         # R5-R6 全天候泥地 1200m：外檔佔優 (11, 12)
         _add_race(5, "ST (全天候跑道)", 1200, 11, 9)
         _add_race(6, "ST (全天候跑道)", 1200, 12, 10)
+        # R9 少於 10 駒（7 匹）草地賽：7檔勝，不應拉高轉彎平均檔位
+        _add_race(9, 'ST (草地"A"賽道)', 1600, 7, 6, field_size=7)
+        # R10 缺頭馬殘缺賽果（缺 pos=1）：不可把亞軍當冠軍納入統計
+        _add_race(10, 'ST (草地"A"賽道)', 1400, 13, 12, skip_winner=True)
 
         weather_row = {"草地掛牌": "好地", "泥地掛牌": "好地", "直路風向風速": "西南 風速10km/h"}
         pm = analyze_inday_postmortem_quant(target_date, today_cards, all_runs, {}, weather_row)
         self.assertIsNotNone(pm)
+        # R10 缺頭馬必須被略過，R9 少於 10 駒必須剔除於轉彎統計之外
+        self.assertNotIn(10, pm["done_rnos"])
+        self.assertEqual(pm["turf_stats"]["n_small_field"], 1)
+        self.assertEqual(pm["turf_stats"]["n_turn"], 3)
         # 3 場草地轉彎賽內檔主導 -> 🟡；2 場泥地未滿 3 場門檻 -> 維持 ⚪ neutral
         self.assertEqual(pm["turf_stats"]["direction"], "inside")
         self.assertEqual(pm["turf_stats"]["conf"], "🟡")
@@ -943,13 +961,13 @@ class TestHkjcQuant2D(unittest.TestCase):
             "劇本3覆蓋": row_cols[6],
             "投注與失誤覆盤": row_cols[7],
         }
-        st_turf = parse_inday_bias_state([pm_row_dict], target_date, 7, venue_type="ST_TURF")
+        st_turf = parse_inday_bias_state([pm_row_dict], target_date, 11, venue_type="ST_TURF")
         self.assertTrue(st_turf["active"])
         self.assertEqual(st_turf["confidence"], "🟡")
         self.assertTrue(st_turf["favor_inside"])
         self.assertFalse(st_turf["favor_outer"])
 
-        st_awt = parse_inday_bias_state([pm_row_dict], target_date, 7, venue_type="ST_AWT")
+        st_awt = parse_inday_bias_state([pm_row_dict], target_date, 11, venue_type="ST_AWT")
         self.assertFalse(st_awt["active"])
         self.assertFalse(st_awt["favor_outer"])
         self.assertFalse(st_awt["favor_inside"])
@@ -975,13 +993,13 @@ class TestHkjcQuant2D(unittest.TestCase):
             "劇本3覆蓋": row_cols2[6],
             "投注與失誤覆盤": row_cols2[7],
         }
-        st_turf2 = parse_inday_bias_state([pm_row_dict2], target_date, 9, venue_type="ST_TURF")
+        st_turf2 = parse_inday_bias_state([pm_row_dict2], target_date, 11, venue_type="ST_TURF")
         self.assertTrue(st_turf2["active"])
         self.assertEqual(st_turf2["confidence"], "🔴")
         self.assertTrue(st_turf2["favor_inside"])
         self.assertFalse(st_turf2["favor_outer"])
 
-        st_awt2 = parse_inday_bias_state([pm_row_dict2], target_date, 9, venue_type="ST_AWT")
+        st_awt2 = parse_inday_bias_state([pm_row_dict2], target_date, 11, venue_type="ST_AWT")
         self.assertTrue(st_awt2["active"])
         self.assertEqual(st_awt2["confidence"], "🟡")
         self.assertTrue(st_awt2["favor_outer"])
@@ -1889,6 +1907,16 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         c5_dash = {"meta": {"race_date": "2026/12/29"}, "races": [{**sample_race, "race_class": "第五班"}]}
         cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=c5_dash, race_date="2026/12/29")
 
+        # 6) 新門檻 8.5–45.0x / 最低 >= 5.0x 亦會攔截誤降 MICRO（如均價 9.5、最低 5.1）
+        low_sweet_race = {
+            **sample_race,
+            "qin_all": {"5-7": 5.1, "7-8": 9.4, "5-8": 14.0},
+        }
+        low_sweet_dash = {"meta": {"race_date": "2026/12/29"}, "races": [low_sweet_race]}
+        with self.assertRaises(ValueError) as ctx2:
+            cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=low_sweet_dash, race_date="2026/12/29")
+        self.assertIn("8.5–45.0倍", str(ctx2.exception))
+
     def test_p0_surface_weighting_overall_speed_and_beaten_margin(self):
         from hkjc_quant import compute_last400_profile, parse_beaten_lengths
 
@@ -1925,7 +1953,15 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         from hkjc_quant import analyze_race_quant, compute_layoff_days, parse_recent_vet_days
 
         self.assertEqual(parse_recent_vet_days("極速神影 05/10/2026 左後腿不良於行 22/10/2026", "2027/01/01"), 71)
+        self.assertEqual(
+            parse_recent_vet_days("20/12/2026 驗血正常 | 01/03/2026 流鼻血", "2027/01/01", keywords=("流鼻血", "不良於行")),
+            306,
+        )
         self.assertEqual(compute_layoff_days([{"日期": "2026-09-27"}], "2027/01/01"), 96)
+        self.assertEqual(
+            compute_layoff_days([{"日期": "2026-06-01"}, {"日期": "2026-12-18"}], "2027/01/01"),
+            14,
+        )
 
         cards = []
         hmap = {}
