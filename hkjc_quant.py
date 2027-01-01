@@ -895,22 +895,20 @@ def compute_last400_profile(
                 if r_trk_type == venue_type:
                     w_surf = 1.00
                 elif (r_trk_type == "ST_AWT") != (venue_type == "ST_AWT"):
-                    w_surf = 0.40
-                else:
                     w_surf = 0.50
+                else:
+                    w_surf = 0.65
                 d_diff = abs((r_dist or dist) - dist)
-                w_dist = 1.00 if d_diff <= 200 else (0.78 if d_diff <= 400 else 0.55)
+                w_dist = 1.00 if d_diff <= 200 else (0.85 if d_diff <= 400 else 0.70)
                 w_run = round(w_surf * w_dist, 3)
 
-                if fsec and run_std_sec and "好" in going_str:
-                    overall_diff = fsec - run_std_sec
-                    scaled_400 += max(-0.16, min(0.22, overall_diff * 0.09))
+                # 防與既有 slow_excess 重複計分：僅以柔和頭馬距離過濾包尾刷末段假快馬
                 beaten_l = parse_beaten_lengths(run.get("頭馬距離"), run.get("名次"))
                 if beaten_l is not None:
                     if beaten_l <= 1.5:
-                        scaled_400 -= 0.05
-                    elif beaten_l >= 5.0:
-                        scaled_400 += min(0.14, (beaten_l - 4.0) * 0.025)
+                        scaled_400 -= 0.03
+                    elif beaten_l >= 5.5:
+                        scaled_400 += min(0.08, (beaten_l - 4.5) * 0.015)
 
             norm_samples.append(scaled_400)
             sample_weights.append(w_run)
@@ -921,10 +919,10 @@ def compute_last400_profile(
         if enable_p0_surface_speed:
             w_sum = sum(sample_weights) or 1.0
             norm_avg = sum(s * w for s, w in zip(norm_samples, sample_weights)) / w_sum
-            rel_samples = [s for s, w in zip(norm_samples, sample_weights) if w >= 0.50]
+            rel_samples = [s for s, w in zip(norm_samples, sample_weights) if w >= 0.60]
             norm_best = min(rel_samples) if rel_samples else min(norm_samples)
             base_last400 = (
-                norm_avg * 0.60 + norm_best * 0.40
+                norm_avg * 0.55 + norm_best * 0.45
                 if len(norm_samples) >= 2
                 else norm_avg
             )
