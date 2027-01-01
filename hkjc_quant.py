@@ -2393,8 +2393,8 @@ def evaluate_pool_betting(
     bias_scale: float = 1.0,
 ) -> dict:
     """根據用戶實戰偏好校準三態投注策略：
-    - ACTION（嚴選高勝算＋值搏甜區）：喜好「值搏但較高機會命中」的 3 馬複式互串連贏 Q（共 3 注），
-      需有穩健實力馬錨定命中率（Top3 勝率合計達標且含 <=9.5 倍主力），3 注 Q 均價落在 11~58 倍甜區（避開幾百倍空氣冷飛）。
+    - ACTION（穩中求勝・尊重 A1/A2/A3 核心制）：先按實力選最強 Top 3（完全容許 A1/A2/A3 實力馬入圍，不為谷高均價硬換冷門），
+      需有穩健實力馬錨定命中率（Top3 勝率合計達標且含 <=9.5 倍主力），3 注 Q 均價落在 8.5~45 倍甜區、單注最低 >= 5.0 倍（避開盲追百倍空氣冷飛）。
     - MICRO（不建議大舉 3 注出擊之場合）：尋找 1~2 注高值搏小注（1膽拖2腳 2注Q、或半冷單W＋穩健PQ 2注、或精選1~2注PQ/Q）。
     - PASS（完全無優勢或黑盒混戰）：0 注觀望。
     輸出字串嚴格對齊 index.html 視覺注碼卡拆解器（清晰拆出全部 3 注或 1~2 注及每注實賠）。
@@ -2562,17 +2562,17 @@ def evaluate_pool_betting(
     # 第五班改為高賠率狙擊模式：不放行 3 注全餐 ACTION，嚴控 1–2 注高賠 MICRO（Q 10–85倍 / PQ 5.5–35倍 / 半冷 W）
     allow_action = (not h1_high_boxed) and (not is_class5)
 
-    # 🟢 ACTION 條件：兼顧「較高命中率」與「值搏回報」
+    # 🟢 ACTION 條件：兼顧「高命中率（尊重 A1/A2/A3 實力馬）」與「穩健正回報」
     # 1) Top3 合計勝率 >= 46% 且有 <=9.5 倍實力馬坐鎮（不買三隻大冷空氣飛）
-    # 2) 3 注 Q 均價落在 11.0 ~ 65.0 倍甜區，且最低一注 >= 5.5 倍（中最低一注亦有近倍半至兩倍利潤）
+    # 2) 3 注 Q 均價落在 8.5 ~ 45.0 倍甜區，且最低一注 >= 5.0 倍（中任何一注均回本並獲利 1.7~3+ 倍）
     if (
         allow_action
         and has_solid_anchor
         and not too_many_bombs
         and top3_prob_sum >= 46.0
         and top3_vs_4th_gap >= 1.5
-        and 11.0 <= avg_q <= 65.0
-        and min_q >= 5.5
+        and 8.5 <= avg_q <= 45.0
+        and min_q >= 5.0
     ):
         ordered_3 = sorted(top3, key=lambda x: int(x["hno"]))
         horses_txt = " 、 ".join(fmt_horse(x) for x in ordered_3)
