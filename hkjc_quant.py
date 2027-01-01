@@ -2052,13 +2052,13 @@ def analyze_race_quant(
                     adj += 0.07
                     risks.append(f"久休{layoff_days}日快操偏少無親試")
 
-            # P0-2B：WIN/PLA 位置剪刀差聰明錢偵測（防 60x/12x 自然比例雜訊，鎖定 9–30x 但位置壓至 <=2.8x）
+            # P0-2B：WIN/PLA 位置剪刀差聰明錢偵測（只守位置低賠與倍率比，冷門獨贏不設上限，防 60x/11x 自然比例雜訊）
             if w_odd is not None and p_odd is not None and p_odd > 1.0:
                 wp_ratio = w_odd / p_odd
-                if 9.0 <= w_odd <= 30.0 and p_odd <= 2.2 and wp_ratio >= 4.8:
+                if w_odd >= 9.0 and p_odd <= 2.2 and wp_ratio >= 4.8:
                     adj -= 0.10
                     highlights.append(f"位置剪刀差真錢(W{w_odd:.0f}/P{p_odd:.1f})")
-                elif 10.0 <= w_odd <= 30.0 and p_odd <= 2.8 and wp_ratio >= 5.5:
+                elif w_odd >= 10.0 and p_odd <= 2.8 and wp_ratio >= 5.5:
                     adj -= 0.06
                     highlights.append(f"位置剪刀差留意(W{w_odd:.0f}/P{p_odd:.1f})")
         else:
@@ -2071,11 +2071,9 @@ def analyze_race_quant(
                 adj -= 0.11
                 lbl_w = f"({w_odd:.1f}x)" if w_odd is not None else ""
                 highlights.append(f"臨場真錢落飛支持{lbl_w}")
-            elif w_odd <= 18.0:
-                adj -= 0.05
-                highlights.append(f"次冷落飛留意({w_odd:.1f}x·防早盤雜訊)")
             else:
-                adj -= 0.02
+                adj -= 0.05
+                highlights.append(f"冷門落飛支持({w_odd:.1f}x)")
         elif r["is_drifter"]:
             adj += 0.06 if (w_odd is not None and w_odd <= 10.0) else 0.04
 
@@ -2415,7 +2413,7 @@ def analyze_race_quant(
     top_ev_pairs = []
     if qin_matrix:
         for pk, q_odds in qin_matrix.items():
-            if "-" not in pk or not q_odds or q_odds < 6.0 or q_odds > 85.0:
+            if "-" not in pk or not q_odds or q_odds < 6.0:
                 continue
             a_s, b_s = pk.split("-", 1)
             if a_s not in prob_by_hno or b_s not in prob_by_hno:
@@ -2502,7 +2500,11 @@ def analyze_race_quant(
             (
                 x for x in ranked_runners[3:]
                 if x["style"]["style"] in ("領放", "跟前")
-                and (x["win_odds"] or 99) <= 22.0
+                and (
+                    ((x.get("trip_sim") or {}).get("mc_top2_pct", 0.0) >= 8.0)
+                    or bool(x.get("is_steamer"))
+                    or float(x.get("ai_win_prob") or 0.0) >= 4.0
+                )
             ),
             None,
         )
@@ -2583,11 +2585,11 @@ def evaluate_pool_betting(
     race_class: str = "",
     bias_scale: float = 1.0,
 ) -> dict:
-    """根據用戶實戰偏好校準三態投注策略：
-    - ACTION（穩中求勝・尊重 A1/A2/A3 核心制）：先按實力選最強 Top 3（完全容許 A1/A2/A3 實力馬入圍，不為谷高均價硬換冷門），
-      需有穩健實力馬錨定命中率（Top3 勝率合計達標且含 <=9.5 倍主力），3 注 Q 均價落在 8.5~45 倍甜區、單注最低 >= 5.0 倍（避開盲追百倍空氣冷飛）。
-    - MICRO（不建議大舉 3 注出擊之場合）：尋找 1~2 注高值搏小注（1膽拖2腳 2注Q、或半冷單W＋穩健PQ 2注、或精選1~2注PQ/Q）。
-    - PASS（完全無優勢或黑盒混戰）：0 注觀望。
+    """根據用戶實戰偏好校準三態投注策略（全班次通用、冷門不設賠率上限、只防過熱短飛）：
+    - ACTION（穩中求勝・尊重 A1/A2/A3 核心制）：先按實力選最強 Top 3（完全容許 A1/A2/A3 實力馬入圍，亦容許任何有支持理據之高賠率冷門入圍），
+      全班次（含第五班）均適用；只要 Top3 勝率合計與支持度達標，且 3 注 Q 均價 >= 8.5 倍、單注最低 >= 5.0 倍（冷門高賠率不設上限）即可出擊。
+    - MICRO（不建議大舉 3 注出擊之場合）：尋找 1~2 注高值搏小注（1膽拖2腳 2注Q、或半冷單W＋穩健PQ 2注、或精選1~2注PQ/Q），各彩池只守最低值搏下限（Q>=8.0 / PQ>=5.5 / WIN>=5.0），不設冷門上限。
+    - PASS（過熱短飛、完全無優勢或黑盒混戰）：0 注觀望。
     輸出字串嚴格對齊 index.html 視覺注碼卡拆解器（清晰拆出全部 3 注或 1~2 注及每注實賠）。
     """
     if debutant_cnt >= 4:
@@ -2613,8 +2615,11 @@ def evaluate_pool_betting(
             (
                 x for x in ranked_runners[1:4]
                 if (x["win_odds"] or 0) >= 8.0
-                and len(x["highlights"]) >= 1
-                and not ((x.get("trip_sim") or {}).get("sample_count", 1) == 0 and (x["win_odds"] or 99) > 18.0)
+                and (
+                    len(x["highlights"]) >= 1
+                    or x.get("is_steamer")
+                    or (x.get("trip_sim") or {}).get("mc_top2_pct", 0.0) >= 8.0
+                )
             ),
             None,
         )
@@ -2691,11 +2696,8 @@ def evaluate_pool_betting(
 
     top3_prob_sum = round(h1["ai_win_prob"] + h2["ai_win_prob"] + h3["ai_win_prob"], 1)
     top3_vs_4th_gap = round(h3["ai_win_prob"] - (ranked_runners[3]["ai_win_prob"] if len(ranked_runners) >= 4 else 5.0), 1)
-    has_solid_anchor = any((x["win_odds"] or 99) <= 9.5 for x in top3)
-    too_many_bombs = sum(1 for x in top3 if (x["win_odds"] or 99) > 22.0) >= 2
-
-    cold_pq = [p for p in pairs_meta if p["pq"] and 6.5 <= p["pq"] <= 28.0]
-    has_semi_cold = any(10.0 <= (x["win_odds"] or 0) <= 26.0 for x in top3)
+    cold_pq = [p for p in pairs_meta if p["pq"] and p["pq"] >= 6.5]
+    has_semi_cold = any((x["win_odds"] or 0) >= 10.0 for x in top3)
     pq_on = bool(cold_pq and (has_semi_cold or (bias_scale > 0.0 and bias_state.get("confidence") == "🟡")))
     pq_items_str = ", ".join(f"{p['key']}@{p['pq']}倍" for p in cold_pq[:2])
     pq_txt = f"開啟（防線加補PQ：{pq_items_str}）" if pq_on else "關閉（集中3注連贏Q）"
@@ -2730,8 +2732,7 @@ def evaluate_pool_betting(
         if notes:
             mc_insight = "｜" + " / ".join(notes)
 
-    # 嚴格 PASS 保護閘門（2026/12/23 實戰覆盤新增）
-    is_class5 = ("第五班" in str(race_class)) or ("Class 5" in str(race_class))
+    # 嚴格過熱／塞車保護閘門（全班次一視同仁，只擋過熱短飛，不設冷門賠率上限）
     h1_boxed = (h1.get("trip_sim") or {}).get("boxed_in_pct", 0.0)
     h1_pos = h1.get("pos_400m", 2.0)
     h1_high_boxed = (h1_boxed >= 50.0 and h1_pos > 0.5)
@@ -2739,8 +2740,18 @@ def evaluate_pool_betting(
     h3_mc_q = (h3.get("trip_sim") or {}).get("mc_top2_pct", 0.0)
     h3_has_edge = (h3_mc_q >= 15.0) or bool(h3.get("is_steamer"))
 
-    # Gate C：核心雙熱過熱（<5.5倍）且第三選無足夠 MC 支撐或落飛，直接 PASS 拒硬拆冷腳
-    if top2_q is not None and top2_q < 5.5 and not h3_has_edge:
+    def _leg_ok(x: dict) -> bool:
+        ts_x = x.get("trip_sim")
+        if not ts_x:
+            return True
+        return (
+            (ts_x.get("mc_top2_pct", 0.0) >= 8.0)
+            or bool(x.get("is_steamer"))
+            or bool(x.get("highlights"))
+        )
+
+    # Gate C：核心雙熱過熱（<5.0倍）且第三選無足夠 MC 支撐或落飛，直接 PASS 拒硬拆冷腳
+    if top2_q is not None and top2_q < 5.0 and not h3_has_edge:
         return {
             "status": "PASS",
             "status_label": f"🔴 核心雙熱過熱觀望(Q僅{top2_q}倍·拒硬拆冷腳)",
@@ -2750,19 +2761,17 @@ def evaluate_pool_betting(
             "pq_switch": "關閉",
         }
 
-    # 第五班改為高賠率狙擊模式：不放行 3 注全餐 ACTION，嚴控 1–2 注高賠 MICRO（Q 10–85倍 / PQ 5.5–35倍 / 半冷 W）
-    allow_action = (not h1_high_boxed) and (not is_class5)
+    # 全班次（含第五班）一律放行 ACTION 3 馬複式互串；不因冷門高賠率封殺
+    allow_action = not h1_high_boxed
+    supported_top3_cnt = sum(1 for x in top3 if _leg_ok(x))
 
-    # 🟢 ACTION 條件：兼顧「高命中率（尊重 A1/A2/A3 實力馬）」與「穩健正回報」
-    # 1) Top3 合計勝率 >= 46% 且有 <=9.5 倍實力馬坐鎮（不買三隻大冷空氣飛）
-    # 2) 3 注 Q 均價落在 8.5 ~ 45.0 倍甜區，且最低一注 >= 5.0 倍（中任何一注均回本並獲利 1.7~3+ 倍）
+    # 🟢 ACTION 條件：只守過熱下限（均價 >= 8.5 倍、單注最低 >= 5.0 倍）＋實質支撐，冷門賠率無上限
     if (
         allow_action
-        and has_solid_anchor
-        and not too_many_bombs
-        and top3_prob_sum >= 46.0
+        and supported_top3_cnt >= 2
+        and top3_prob_sum >= 42.0
         and top3_vs_4th_gap >= 1.5
-        and 8.5 <= avg_q <= 45.0
+        and avg_q >= 8.5
         and min_q >= 5.0
     ):
         ordered_3 = sorted(top3, key=lambda x: int(x["hno"]))
@@ -2771,10 +2780,10 @@ def evaluate_pool_betting(
         combo_str = f"3馬複式互串連贏Q（共3注）：{horses_txt} ｜ {legs_inline}"
         return {
             "status": "ACTION",
-            "status_label": f"🟢 穩膽配值搏馬出擊(3注Q均價{avg_q}倍)",
+            "status_label": f"🟢 實力配值搏馬出擊(3注Q均價{avg_q}倍)",
             "bet_mode": "3馬複式互串連贏Q (共3注)" + (" + 動態PQ保護" if pq_on else ""),
             "bet_combo": combo_str,
-            "pool_math": f"實賠檢核通過：{q_detail_str}｜均價 {avg_q} 倍(最低 {min_q} 倍)｜Top3勝率合計 {top3_prob_sum}%{mc_insight}",
+            "pool_math": f"實賠檢核通過：{q_detail_str}｜均價 {avg_q} 倍(最低 {min_q} 倍·冷門無上限)｜Top3勝率合計 {top3_prob_sum}%{mc_insight}",
             "pq_switch": pq_txt,
         }
 
@@ -2793,46 +2802,42 @@ def evaluate_pool_betting(
                 "pq_switch": "關閉",
             }
 
-    # 🟡 MICRO 條件：不適合 3 注互串出擊時，尋找 1~2 注高命中×高值搏的小注；五班放寬上限專找高賠冷腳
+    # 🟡 MICRO 條件：不適合 3 注互串出擊時（如個別組合過熱 <5x），尋找 1~2 注高值搏小注（全班次只守下限、冷門不設賠率上限）
     micro_legs = []
 
-    def _leg_ok(x: dict) -> bool:
-        ts_x = x.get("trip_sim")
-        if not ts_x:
-            return True
-        return (ts_x.get("mc_top2_pct", 0.0) >= 8.0) or bool(x.get("is_steamer"))
+    min_sweet_q = 8.0
+    min_sweet_pq = 5.5
+    min_micro_prob_sum = 35.0
 
-    min_sweet_q = 10.0 if is_class5 else 8.0
-    max_sweet_q = 85.0 if is_class5 else 48.0
-    max_sweet_pq = 35.0 if is_class5 else 22.0
-    min_micro_prob_sum = 35.0 if is_class5 else 38.0
-
-    # 情境 1：有 1~2 注甜區連贏 Q（五班避開 <10x 過熱短飛，涵蓋 h1 拖冷腳或 h2-h3 反殺大熱）
+    # 情境 1：有 1~2 注值搏連贏 Q（>=8.0x 無上限，涵蓋核心膽拖冷腳或雙冷腳互串）
     sweet_qs = sorted(
         [
             p for p in pairs_meta
-            if p["q"] and min_sweet_q <= p["q"] <= max_sweet_q
-            and (is_class5 or p["lo"]["ai_rank"] <= 2 or p["hi"]["ai_rank"] <= 2)
+            if p["q"] and p["q"] >= min_sweet_q
             and _leg_ok(p["lo"]) and _leg_ok(p["hi"])
         ],
-        key=lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, -p["q"] if is_class5 else p["q"]),
+        key=lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, p["q"]),
     )
-    # 情境 2：首選（ai_rank == 1）本身是 5.0 ~ 12.0 倍非回飛半冷穩膽（單 W + 穩膽 PQ 雙保險 2 注）
+    # 情境 2：首選（ai_rank == 1）本身是 >= 5.0 倍非回飛值搏馬（單 W + 位置 PQ 雙保險 2 注，無賠率上限）
     value_win = next(
         (
             x for x in top3[:1]
             if x["win_odds"]
-            and 5.0 <= x["win_odds"] <= 12.0
+            and x["win_odds"] >= 5.0
             and not x.get("is_drifter")
             and (x["ai_win_prob"] * x["win_odds"]) >= 108.0
             and ((x.get("trip_sim") or {}).get("boxed_in_pct", 0.0) < 40.0)
         ),
         None,
     )
-    # 情境 3：穩健或高賠位置 PQ（優先包含核心主膽）
+    # 情境 3：位置 PQ（>= 5.5 倍無上限，優先包含核心主膽）
     sweet_pqs = sorted(
-        [p for p in pairs_meta if p["pq"] and 5.5 <= p["pq"] <= max_sweet_pq],
-        key=lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, -p["pq"] if is_class5 else p["pq"]),
+        [
+            p for p in pairs_meta
+            if p["pq"] and p["pq"] >= min_sweet_pq
+            and _leg_ok(p["lo"]) and _leg_ok(p["hi"])
+        ],
+        key=lambda p: (0 if (p["lo"]["ai_rank"] == 1 or p["hi"]["ai_rank"] == 1) else 1, p["pq"]),
     )
 
     if value_win and sweet_pqs:
@@ -2841,40 +2846,39 @@ def evaluate_pool_betting(
         micro_legs.append(
             f"位置PQ {fmt_horse(best_pq['lo'])} - {fmt_horse(best_pq['hi'])} (實賠 {best_pq['pq']} 倍)"
         )
-        mode_lbl = "五班半冷單W ＋ 高賠位置PQ (小注2注)" if is_class5 else "半冷單W ＋ 穩健位置PQ (小注2注)"
-        tag_lbl = f"🟡 五班高賠狙擊·W+PQ(2注)" if is_class5 else "🟡 半冷單W+PQ雙保險(2注)"
+        mode_lbl = "價值單W ＋ 位置PQ (小注2注)"
+        tag_lbl = "🟡 價值單W+PQ雙保險(2注)"
     elif len(sweet_qs) >= 2:
         for p in sweet_qs[:2]:
             micro_legs.append(f"連贏Q {fmt_horse(p['lo'])} - {fmt_horse(p['hi'])} (實賠 {p['q']} 倍)")
         avg_sq = round((sweet_qs[0]["q"] + sweet_qs[1]["q"]) / 2.0, 1)
-        mode_lbl = "五班高賠狙擊連贏Q (小注2注)" if is_class5 else "1膽拖2腳精選連贏Q (小注2注)"
-        tag_lbl = f"🟡 五班高賠狙擊(2注Q均價{avg_sq}倍)" if is_class5 else f"🟡 精選2注連贏Q(均價{avg_sq}倍)"
+        mode_lbl = "1膽拖2腳精選連贏Q (小注2注)"
+        tag_lbl = f"🟡 精選2注連贏Q(均價{avg_sq}倍)"
     elif len(sweet_qs) == 1 and sweet_pqs:
         sq = sweet_qs[0]
         spq = sweet_pqs[-1]
         micro_legs.append(f"連贏Q {fmt_horse(sq['lo'])} - {fmt_horse(sq['hi'])} (實賠 {sq['q']} 倍)")
         micro_legs.append(f"位置PQ {fmt_horse(spq['lo'])} - {fmt_horse(spq['hi'])} (實賠 {spq['pq']} 倍)")
-        mode_lbl = "五班高賠Q ＋ 位置PQ保護 (小注2注)" if is_class5 else "1注精選Q ＋ 1注位置PQ保護 (小注2注)"
-        tag_lbl = f"🟡 五班高賠狙擊·Q+PQ(2注)" if is_class5 else "🟡 精選Q+PQ攻守兼備(2注)"
+        mode_lbl = "1注精選Q ＋ 1注位置PQ保護 (小注2注)"
+        tag_lbl = "🟡 精選Q+PQ攻守兼備(2注)"
     elif sweet_pqs:
         for p in sweet_pqs[:2]:
             micro_legs.append(f"位置PQ {fmt_horse(p['lo'])} - {fmt_horse(p['hi'])} (實賠 {p['pq']} 倍)")
-        mode_lbl = (f"五班高賠位置PQ狙擊 (小注{len(micro_legs)}注)" if is_class5 else f"高命中位置PQ輕注 (小注{len(micro_legs)}注)")
-        tag_lbl = (f"🟡 五班高賠位置PQ({len(micro_legs)}注)" if is_class5 else f"🟡 穩健位置PQ輕注({len(micro_legs)}注)")
+        mode_lbl = f"高值搏位置PQ輕注 (小注{len(micro_legs)}注)"
+        tag_lbl = f"🟡 價值位置PQ輕注({len(micro_legs)}注)"
     elif sweet_qs:
         sq = sweet_qs[0]
         micro_legs.append(f"連贏Q {fmt_horse(sq['lo'])} - {fmt_horse(sq['hi'])} (實賠 {sq['q']} 倍)")
-        mode_lbl = "五班單注高賠Q冷擊 (小注1注)" if is_class5 else "單注價值連贏Q冷擊 (小注1注)"
-        tag_lbl = f"🟡 五班高賠Q狙擊({sq['q']}倍)" if is_class5 else f"🟡 單注連贏Q狙擊({sq['q']}倍)"
+        mode_lbl = "單注價值連贏Q狙擊 (小注1注)"
+        tag_lbl = f"🟡 單注連贏Q狙擊({sq['q']}倍)"
 
     if micro_legs and top3_prob_sum >= min_micro_prob_sum:
-        note_prefix = f"五班高賠模式(禁3注全餐/避<10x短飛)｜" if is_class5 else ""
         return {
             "status": "MICRO",
             "status_label": tag_lbl,
             "bet_mode": mode_lbl,
             "bet_combo": " ＋ ".join(micro_legs[:2]),
-            "pool_math": f"{note_prefix}原Top3互串Q為 {q_detail_str}(均價{avg_q}倍/最高{max_q}倍)，改取 {len(micro_legs[:2])} 注高值搏甜區注碼{mc_insight}",
+            "pool_math": f"原Top3互串Q為 {q_detail_str}(均價{avg_q}倍/最高{max_q}倍)，改取 {len(micro_legs[:2])} 注值搏注碼（冷門無上限）{mc_insight}",
             "pq_switch": "開啟（含PQ注碼）" if any("PQ" in lg for lg in micro_legs[:2]) else "關閉",
         }
 

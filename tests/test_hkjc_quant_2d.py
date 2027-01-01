@@ -416,15 +416,38 @@ class TestHkjcQuant2D(unittest.TestCase):
                 "trip_sim": {"boxed_in_pct": boxed, "clean_trip_pct": clean, "mc_top2_pct": mc_q},
             }
 
-        # Gate A: 第五班改為高賠率狙擊場（不打 3 注 ACTION）：有 10-85x 高賠對時轉 MICRO；若全過熱(<10x)或勝率不足(<35%)則 PASS
-        r_c5 = [_fake(1, 1, 15.0, 6.0), _fake(2, 2, 14.0, 7.0), _fake(3, 3, 13.0, 8.0), _fake(4, 4, 11.0, 9.0)]
+        # Gate A: 全班次（含第五班）均允許 ACTION 3 馬複式互串，冷門高賠不設上限；僅於勝率不足或過熱短飛時退守 MICRO/PASS
+        r_c5 = [_fake(1, 1, 16.0, 6.0), _fake(2, 2, 15.0, 7.0), _fake(3, 3, 13.0, 8.0), _fake(4, 4, 11.0, 9.0)]
         qin_ok = {"1-2": 14.0, "1-3": 18.0, "2-3": 22.0}
         res_c5 = evaluate_pool_betting(r_c5[:3], r_c5, qin_ok, {}, 0, {}, race_class="第五班")
-        self.assertEqual(res_c5["status"], "MICRO")
-        self.assertIn("五班高賠", res_c5["status_label"])
+        self.assertEqual(res_c5["status"], "ACTION")
+        # 勝率偏低 (<35%) 時即便是高賠亦不硬打 3 注，退守 PASS
         r_c5_low = [_fake(1, 1, 12.0, 8.0), _fake(2, 2, 11.0, 9.0), _fake(3, 3, 10.0, 11.0), _fake(4, 4, 9.0, 12.0)]
         res_c5_pass = evaluate_pool_betting(r_c5_low[:3], r_c5_low, qin_ok, {}, 0, {}, race_class="第五班")
         self.assertEqual(res_c5_pass["status"], "PASS")
+
+        # Uncapped high-odds ACTION：即使核心含兩匹 >30 倍具支持理據冷門（3 注均價 120 倍），絕不因高賠率放棄
+        r_bomb = [
+            _fake(1, 1, 18.0, 28.0, mc_q=18.0, steamer=True),
+            _fake(2, 2, 15.0, 45.0, mc_q=14.0, steamer=True),
+            _fake(3, 3, 12.0, 68.0, mc_q=11.0),
+            _fake(4, 4, 9.0, 4.0),
+        ]
+        qin_bomb = {"1-2": 80.0, "1-3": 120.0, "2-3": 160.0}
+        res_bomb = evaluate_pool_betting(r_bomb[:3], r_bomb, qin_bomb, {}, 0, {}, race_class="第五班")
+        self.assertEqual(res_bomb["status"], "ACTION")
+
+        # Uncapped high-odds MICRO：僅有單條高賠 Q (120x) / PQ (45x) / WIN (35x) 亦照常出擊 MICRO
+        r_micro_bomb = [
+            _fake(1, 1, 15.0, 35.0, mc_q=16.0, steamer=True),
+            _fake(2, 2, 12.0, 55.0, mc_q=12.0, steamer=True),
+            _fake(3, 3, 10.0, 75.0, mc_q=6.0),
+            _fake(4, 4, 9.0, 4.5),
+        ]
+        res_micro_bomb = evaluate_pool_betting(
+            r_micro_bomb[:3], r_micro_bomb, {"1-2": 120.0, "1-3": 150.0, "2-3": 200.0}, {"1-2": 45.0}, 0, {}, race_class="第四班"
+        )
+        self.assertEqual(res_micro_bomb["status"], "MICRO")
 
         # Gate B: 核心膽塞車率 >= 50% (非領放 pos>0.5) 且缺望空配腳 → PASS
         r_box = [_fake(1, 1, 20.0, 4.0, boxed=55.0, clean=40.0, pos=1.8), _fake(2, 2, 15.0, 6.5, clean=50.0), _fake(3, 3, 13.0, 8.5, clean=55.0), _fake(4, 4, 10.0, 10.0)]
@@ -432,7 +455,7 @@ class TestHkjcQuant2D(unittest.TestCase):
         self.assertEqual(res_box["status"], "PASS")
         self.assertIn("塞車", res_box["status_label"])
 
-        # Gate C: 核心雙熱 Q < 5.5 倍且第三選無 MC/落飛支撐 → PASS
+        # Gate C: 核心雙熱 Q < 5.0 倍且第三選無 MC/落飛支撐 → PASS（只防過熱短飛）
         r_hot = [_fake(1, 1, 24.0, 3.0), _fake(2, 2, 20.0, 3.6), _fake(3, 3, 11.0, 12.0, mc_q=6.0, steamer=False), _fake(4, 4, 9.0, 14.0)]
         qin_hot = {"1-2": 4.8, "1-3": 18.0, "2-3": 22.0}
         res_hot = evaluate_pool_betting(r_hot[:3], r_hot, qin_hot, {}, 0, {}, race_class="第三班")
@@ -666,9 +689,20 @@ class TestHkjcQuant2D(unittest.TestCase):
             bias_state={"confidence": "⚪"},
             race_class="第五班",
         )
-        self.assertEqual(pe["status"], "MICRO")
-        self.assertIn("五班高賠", pe["status_label"])
-        self.assertNotIn("1號甲 - 2號乙", pe["bet_combo"])
+        self.assertEqual(pe["status"], "ACTION")
+        self.assertIn("3馬複式互串", pe["bet_combo"])
+        # 若第五班核心雙熱過熱 (<5.0x) 但有高賠腳，仍應避開過熱短飛改轉 MICRO
+        pe_hot_pair = evaluate_pool_betting(
+            fake_ranked[:3],
+            fake_ranked,
+            {"1-2": 4.2, "1-3": 18.0, "2-3": 26.0},
+            {"1-2": 2.0, "1-3": 6.5, "2-3": 8.5},
+            debutant_cnt=0,
+            bias_state={"confidence": "⚪"},
+            race_class="第五班",
+        )
+        self.assertEqual(pe_hot_pair["status"], "MICRO")
+        self.assertNotIn("1號甲 - 2號乙", pe_hot_pair["bet_combo"])
 
     def test_sha_tin_long_run_outer_draw_tucks_in_no_100pct_wide_illusion(self):
         r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
@@ -798,11 +832,13 @@ class TestHkjcQuant2D(unittest.TestCase):
         h1 = next(x for x in res["ranked_runners"] if x["hno"] == "1")
         h2 = next(x for x in res["ranked_runners"] if x["hno"] == "2")
         h3 = next(x for x in res["ranked_runners"] if x["hno"] == "3")
+        h8 = next(x for x in res["ranked_runners"] if x["hno"] == "8")
         self.assertTrue(any("臨場真錢落飛支持" in hl for hl in h1["highlights"]))
-        self.assertTrue(any("次冷落飛留意" in hl for hl in h2["highlights"]))
-        self.assertFalse(any("落飛" in hl for hl in h3["highlights"]))
+        self.assertTrue(any("冷門落飛支持" in hl for hl in h2["highlights"]))
+        # 27x 冷門大落飛亦獲得冷門落飛支持（不設賠率上限放棄）
+        self.assertTrue(any("冷門落飛支持" in hl for hl in h3["highlights"]))
         self.assertLess(h1["adj_last400"], h2["adj_last400"])
-        self.assertLess(h2["adj_last400"], h3["adj_last400"])
+        self.assertLess(h3["adj_last400"], h8["adj_last400"])
 
     def test_flagship_inferred_overrides_do_not_lock_sha_tin_wide_trip(self):
         r_cards, horse_map, runs_by_hid, trials_by_hid, weather_row, odds_row = self._build_fixture_field()
@@ -1162,7 +1198,7 @@ class TestHkjcQuant2D(unittest.TestCase):
 
         src = Path("cloud_ai_analyst.py").read_text(encoding="utf-8")
         self.assertLess(src.index("HKT = timezone(timedelta(hours=8))"), src.index("def _parse_hkt_dt"))
-        self.assertIn("第五班賽事不強制 PASS", src)
+        self.assertIn("全班次（含第五班）不設冷門賠率上限", src)
         self.assertIn("逾 25 分鐘", src)
         self.assertNotIn("逾 45 分鐘", src)
 
@@ -1903,11 +1939,13 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         }
         cloud_dispatch._validate_gemini_import_guardrails(explained_micro, dashboard_data=dash, race_date="2026/12/29")
 
-        # 5) 第五班允許 MICRO，不觸發強制轉 ACTION
+        # 5) 第五班同樣受防錯殺 ACTION 守門員保護（不再豁免）
         c5_dash = {"meta": {"race_date": "2026/12/29"}, "races": [{**sample_race, "race_class": "第五班"}]}
-        cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=c5_dash, race_date="2026/12/29")
+        with self.assertRaises(ValueError) as ctx_c5:
+            cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=c5_dash, race_date="2026/12/29")
+        self.assertIn("防錯殺ACTION守門員", str(ctx_c5.exception))
 
-        # 6) 新門檻 8.5–45.0x / 最低 >= 5.0x 亦會攔截誤降 MICRO（如均價 9.5、最低 5.1）
+        # 6) 新門檻 >=8.5x（冷門無上限）/ 最低 >= 5.0x 亦會攔截誤降 MICRO（包含均價 9.5 與高賠均價 95.0）
         low_sweet_race = {
             **sample_race,
             "qin_all": {"5-7": 5.1, "7-8": 9.4, "5-8": 14.0},
@@ -1915,7 +1953,16 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         low_sweet_dash = {"meta": {"race_date": "2026/12/29"}, "races": [low_sweet_race]}
         with self.assertRaises(ValueError) as ctx2:
             cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=low_sweet_dash, race_date="2026/12/29")
-        self.assertIn("8.5–45.0倍", str(ctx2.exception))
+        self.assertIn(">=8.5倍", str(ctx2.exception))
+
+        high_longshot_race = {
+            **sample_race,
+            "qin_all": {"5-7": 15.0, "7-8": 90.0, "5-8": 180.0},
+        }
+        high_longshot_dash = {"meta": {"race_date": "2026/12/29"}, "races": [high_longshot_race]}
+        with self.assertRaises(ValueError) as ctx3:
+            cloud_dispatch._validate_gemini_import_guardrails(bad_micro, dashboard_data=high_longshot_dash, race_date="2026/12/29")
+        self.assertIn("防錯殺ACTION守門員", str(ctx3.exception))
 
     def test_p0_surface_weighting_overall_speed_and_beaten_margin(self):
         from hkjc_quant import compute_last400_profile, parse_beaten_lengths
@@ -2000,6 +2047,202 @@ if (!scr.includes('臨場退出')) throw new Error('Bad scratch banner: ' + scr)
         self.assertFalse(any("位置剪刀差" in h for h in by_no["4"]["highlights"]))
         self.assertLess(by_no["1"]["adj_last400"], by_no["3"]["adj_last400"])
         self.assertGreater(by_no["2"]["adj_last400"], by_no["3"]["adj_last400"] + 0.12)
+
+    def test_uncapped_longshots_scissor_ev_pairs_and_pace_balance(self):
+        from hkjc_quant import analyze_race_quant
+
+        cards, hmap, rmap, tmap = [], {}, {}, {}
+        for i in range(1, 7):
+            hid = f"UL{i}"
+            cards.append({
+                "馬號": str(i), "horse_id": hid, "馬名": f"冷駒{i}", "原排檔": str(i), "實質檔位": str(i),
+                "負磅": "122", "騎師": "布文", "配備": "B", "晨操14日快操": "10", "騎師親試": "是/布文",
+                "馬場欄位": 'ST (草地"C+3"賽道)', "途程": "1400", "班次": "第五班", "獸醫摘要": "",
+            })
+            hmap[hid] = {"現時評分": "38", "季初評分": "38", "出生地/馬齡": "澳洲 / 5"}
+            # #5 為 45 倍單騎領放馬（有強剪刀差與快末段支撐），其餘全為後追馬
+            rmap[hid] = [{
+                "日期": "2026/12/15", "馬場跑道": '沙田草地"C+3"', "途程": "1400", "班次": "第五班",
+                "掛牌": "好", "名次": "03" if i == 5 else "05", "頭馬距離": "1" if i == 5 else "3",
+                "實際負磅": "122", "沿途走位": "1 1 1 2" if i == 5 else "10 10 9 6",
+                "完賽秒數": "82.10", "末400秒數": "22.85" if i == 5 else "23.25", "同場末400排名": "2",
+            }]
+            tmap[hid] = []
+
+        # #5 為 45 倍冷門但位置僅 2.2 倍（>30x 不封頂仍觸發強位置剪刀差），#6 為 60x/11x 自然比例不觸發
+        # QIN_ALL 含 120 倍冷門配對，不應因 >85x 被 top_ev_pairs 濾走
+        odds_row = {
+            "獨贏賠率(WIN)": "1:3.5 | 2:4.5 | 3:6.0 | 4:8.0 | 5:45.0 | 6:60.0",
+            "位置賠率(PLA)": "1:1.6 | 2:1.9 | 3:2.2 | 4:2.5 | 5:2.2 | 6:11.0",
+            "熱門變動與落飛提示": "🔥累積落飛:5號(開盤70.0→45.0, -36%)",
+            "連贏完整矩陣(QIN_ALL)": "1-2:8.5 | 1-5:120.0 | 2-5:140.0 | 1-3:12.0 | 2-3:16.0",
+            "位置Q完整矩陣(QPL_ALL)": "1-5:32.0 | 2-5:38.0",
+        }
+        res = analyze_race_quant(
+            1, cards, hmap, rmap, tmap, {}, {"草地掛牌": "好地", "直路風向風速": "西北 8km/h"}, odds_row, [], "2027/01/01"
+        )
+        by_no = {x["hno"]: x for x in res["ranked_runners"]}
+        self.assertTrue(any("位置剪刀差真錢" in h for h in by_no["5"]["highlights"]))
+        self.assertTrue(any("冷門落飛支持" in h for h in by_no["5"]["highlights"]))
+        self.assertFalse(any("位置剪刀差" in h for h in by_no["6"]["highlights"]))
+        # 驗證 top_ev_pairs 不因 >85x 丟棄有真實 MC 機率的冷門配對
+        top_ev_pairs = res["mc_summary"].get("top_ev_pairs", [])
+        self.assertTrue(
+            any(p["q_odds"] >= 120.0 for p in top_ev_pairs),
+            f"Expected >=120x supported longshot pair in top_ev_pairs, got {top_ev_pairs}",
+        )
+
+    def test_scraper_localresult_fallback_and_uncapped_steam_threshold(self):
+        import ast
+        import re as _re
+        from html.parser import HTMLParser
+        from pathlib import Path
+
+        try:
+            from bs4 import BeautifulSoup
+        except ImportError:
+            class _MiniNode:
+                def __init__(self, tag, attrs=None):
+                    self.tag = tag
+                    self.attrs = dict(attrs or {})
+                    self.children = []
+                    self.text_parts = []
+
+                def __getitem__(self, key):
+                    return self.attrs[key]
+
+                def get_text(self, sep="", strip=False):
+                    parts = []
+                    for c in self.children:
+                        if isinstance(c, str):
+                            t = c.strip() if strip else c
+                            if t:
+                                parts.append(t)
+                        else:
+                            t = c.get_text(sep, strip=strip)
+                            if t:
+                                parts.append(t)
+                    out = sep.join(parts)
+                    return out.strip() if strip else out
+
+                def find_all(self, tags, href=None):
+                    tag_set = {tags} if isinstance(tags, str) else set(tags)
+                    found = []
+                    for c in self.children:
+                        if isinstance(c, _MiniNode):
+                            if c.tag in tag_set:
+                                if href is None or ("href" in c.attrs and href.search(c.attrs["href"])):
+                                    found.append(c)
+                            found.extend(c.find_all(tags, href=href))
+                    return found
+
+                def find(self, tag, href=None):
+                    res = self.find_all(tag, href=href)
+                    return res[0] if res else None
+
+            class _MiniParser(HTMLParser):
+                def __init__(self):
+                    super().__init__()
+                    self.root = _MiniNode("root")
+                    self.stack = [self.root]
+
+                def handle_starttag(self, tag, attrs):
+                    node = _MiniNode(tag.lower(), attrs)
+                    self.stack[-1].children.append(node)
+                    self.stack.append(node)
+
+                def handle_endtag(self, tag):
+                    if len(self.stack) > 1:
+                        self.stack.pop()
+
+                def handle_data(self, data):
+                    self.stack[-1].children.append(data)
+
+            def BeautifulSoup(markup, _parser="html.parser"):
+                p = _MiniParser()
+                p.feed(markup)
+                return p.root
+
+        src = Path("scraper.py").read_text(encoding="utf-8")
+        # 1) 驗證 scraper.py 落飛警報已移除 <=35x / <=30x 封頂
+        self.assertIn("pct_open <= -25.0 and new_v > 35.0", src)
+        self.assertIn("pct_prev <= -20.0 and new_v > 30.0", src)
+
+        # 2) AST 載入 parse_localresult_html_to_runs 與相依工具，驗證 29 欄賽績補齊格式
+        tree = ast.parse(src)
+        needed = {"parse_int", "time_str_to_seconds", "parse_localresult_html_to_runs"}
+        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in needed]
+        ns = {"re": _re, "BeautifulSoup": BeautifulSoup}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "scraper.py", "exec"), ns)
+        parse_fn = ns["parse_localresult_html_to_runs"]
+
+        sample_html = """
+        <html><body>
+          <div>第 11 場 (327)</div>
+          <div>第三班 - 1400米 - (80-60) 場地狀況 : 好地 賽道 : 草地 - "C+3" 賽道</div>
+          <table>
+            <tr>
+              <th>名次</th><th>馬號</th><th>馬名</th><th>騎師</th><th>練馬師</th>
+              <th>實際負磅</th><th>排位體重</th><th>檔位</th><th>頭馬距離</th>
+              <th>沿途走位</th><th>完成時間</th><th>獨贏賠率</th>
+            </tr>
+            <tr>
+              <td>1</td><td>6</td>
+              <td><a href="/racing/information/Chinese/Horse/Horse.aspx?HorseId=HK_2024_K123">大冷奇兵 (K123)</a></td>
+              <td>巴度</td><td>蔡約翰</td><td>122</td><td>1105</td><td>12</td><td>-</td>
+              <td><div>2</div><div>2</div><div>1</div></td><td>1:21.74</td><td>19</td>
+            </tr>
+            <tr>
+              <td>2</td><td>14</td>
+              <td><a href="/racing/information/Chinese/Horse/Horse.aspx?HorseId=HK_2024_K456">已入庫馬 (K456)</a></td>
+              <td>潘頓</td><td>呂健威</td><td>126</td><td>1088</td><td>3</td><td>頸位</td>
+              <td><div>5</div><div>4</div><div>2</div></td><td>1:21.79</td><td>3.2</td>
+            </tr>
+            <tr>
+              <td>WV</td><td>8</td>
+              <td><a href="/racing/information/Chinese/Horse/Horse.aspx?HorseId=HK_2024_K789">退出馬 (K789)</a></td>
+              <td>田泰安</td><td>方嘉柏</td><td>120</td><td>---</td><td>8</td><td>---</td>
+              <td>---</td><td>---</td><td>---</td>
+            </tr>
+          </table>
+        </body></html>
+        """
+        day_cards = {
+            "HK_2024_K123": {"場次": "11", "馬場欄位": 'ST (草地"C+3"賽道)', "途程": "1400", "班次": "第三班", "馬名": "大冷奇兵", "配備": "B"},
+            "HK_2024_K456": {"場次": "11", "馬場欄位": 'ST (草地"C+3"賽道)', "途程": "1400", "班次": "第三班", "馬名": "已入庫馬", "配備": ""},
+        }
+        rows = parse_fn(
+            sample_html,
+            "https://racing.hkjc.com/zh-hk/local/information/localresults?racedate=2027/01/01&Racecourse=ST&RaceNo=11",
+            "2027/01/01",
+            rc="ST",
+            day_cards_by_hid=day_cards,
+            existing_hids={"HK_2024_K456"},
+            rating_by_hid={"HK_2024_K123": 72},
+        )
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(len(row), 29)
+        self.assertEqual(row[0], "2627_327_K123")
+        self.assertEqual(row[1], "HK_2024_K123")
+        self.assertEqual(row[2], "K123")
+        self.assertEqual(row[3], "大冷奇兵")
+        self.assertEqual(row[4], "26/27")
+        self.assertEqual(row[5], 327)
+        self.assertEqual(row[6], "2027-01-01")
+        self.assertEqual(row[7], "1")
+        self.assertEqual(row[8], '沙田 / 草 / "C+3"')
+        self.assertEqual(row[9], 1400)
+        self.assertEqual(row[10], "好地")
+        self.assertEqual(row[11], "第三班")
+        self.assertEqual(row[12], 12)
+        self.assertEqual(row[13], 72)
+        self.assertEqual(row[16], "19")
+        self.assertEqual(row[17], 122)
+        self.assertEqual(row[18], "2 2 1")
+        self.assertEqual(row[20], 81.74)
+        self.assertEqual(row[21], 1105)
+        self.assertEqual(row[22], "B")
 
 
 if __name__ == "__main__":

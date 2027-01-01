@@ -504,11 +504,11 @@ def scrape_race_odds_snapshot(
             pct_open = ((new_v - open_v) / open_v * 100.0) if (open_v and open_v > 0) else 0.0
             pct_prev = ((new_v - prev_v) / prev_v * 100.0) if (prev_v and prev_v > 0) else 0.0
 
-            if pct_open <= -20.0 and new_v <= 35.0:
+            if (pct_open <= -20.0 and new_v <= 35.0) or (pct_open <= -25.0 and new_v > 35.0):
                 steam_alerts.append(
                     f"🔥累積落飛:{h}號(開盤{_format_odds_val(open_v)}→{_format_odds_val(new_v)}, {int(round(pct_open))}%)"
                 )
-            elif pct_prev <= -16.0 and new_v <= 30.0:
+            elif (pct_prev <= -16.0 and new_v <= 30.0) or (pct_prev <= -20.0 and new_v > 30.0):
                 steam_alerts.append(
                     f"⚡臨場急落:{h}號(上輪{_format_odds_val(prev_v)}→{_format_odds_val(new_v)}, {int(round(pct_prev))}%)"
                 )
@@ -2306,10 +2306,191 @@ def resolve_postrace_target_dates(
 
     counts_norm = {_norm_slash(k): int(v) for k, v in (archived_run_counts or {}).items() if str(k).strip()}
     past_window = [d for d in sorted(norm_map.keys(), reverse=True) if cutoff_slash <= d <= today_slash]
-    unarchived = [norm_map[d] for d in past_window if counts_norm.get(d, 0) < 20]
+    unarchived = [
+        norm_map[d]
+        for d in past_window
+        if counts_norm.get(d, 0) < max(20, int(len(horses_by_date.get(norm_map[d], {})) * 0.85))
+    ]
     if unarchived:
         return [unarchived[0]]
     return []
+
+
+def parse_localresult_html_to_runs(
+    html: str,
+    url: str,
+    date_slash: str,
+    rc: str = "ST",
+    day_cards_by_hid: dict | None = None,
+    existing_hids: set | None = None,
+    rating_by_hid: dict | None = None,
+) -> list:
+    """從 HKJC localresults 頁面解析單場完場賽果，補建與馬匹檔案完全同格式之 29 欄歷季賽績列。"""
+    m_dt = re.match(r"^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$", str(date_slash or "").strip())
+    if not m_dt or not html:
+        return []
+    y, m, d = int(m_dt.group(1)), int(m_dt.group(2)), int(m_dt.group(3))
+    dt_ymd = f"{y:04d}-{m:02d}-{d:02d}"
+    season_str = f"{y % 100:02d}/{(y + 1) % 100:02d}" if m >= 8 else f"{(y - 1) % 100:02d}/{y % 100:02d}"
+    s_clean = season_str.replace("/", "")
+
+    soup = BeautifulSoup(html, "html.parser")
+    page_txt = soup.get_text(" ", strip=True)
+    m_rno = re.search(r"第\s*\d+\s*場\s*[\(（]\s*(\d+)\s*[\)）]", page_txt)
+    if not m_rno:
+        return []
+    season_race_no = int(m_rno.group(1))
+
+    m_going = re.search(r"場地狀況\s*[:：]\s*([^\s|/]+)", page_txt)
+    going = m_going.group(1).strip() if m_going else ""
+
+    venue_zh = "跑馬地" if rc == "HV" else "沙田"
+    track_from_page = ""
+    if re.search(r"賽道\s*[:：]\s*[^|]*全天候", page_txt):
+        track_from_page = f"{venue_zh} / 全天候跑道"
+    else:
+        m_crs = re.search(r'草地\s*[-－]?\s*["“]?([A-C](?:\+2|\+3)?)["”]?\s*賽道', page_txt)
+        if m_crs:
+            track_from_page = f'{venue_zh} / 草 / "{m_crs.group(1)}"'
+
+    m_dist = re.search(r"\b(\d{4})\s*米", page_txt)
+    dist_from_page = int(m_dist.group(1)) if m_dist else ""
+    m_cls = re.search(r"(第[一二三四五]班|[一二三]級賽|新馬賽|四歲馬經典賽事系列)", page_txt)
+    cls_from_page = m_cls.group(1) if m_cls else ""
+
+    cards_map = day_cards_by_hid or {}
+    skip_hids = existing_hids or set()
+    ratings_map = rating_by_hid or {}
+
+    rows_out = []
+    for tbl in soup.find_all("table"):
+        trs = tbl.find_all("tr")
+        if not trs:
+            continue
+        hdrs = [c.get_text(" ", strip=True) for c in trs[0].find_all(["th", "td"])]
+        if not ("名次" in hdrs and "馬名" in hdrs and ("騎師" in hdrs or "完成時間" in hdrs)):
+            continue
+
+        def _find_col(keywords):
+            for idx_h, h in enumerate(hdrs):
+                if any(k in h for k in keywords):
+                    return idx_h
+            return -1
+
+        idx_plc = _find_col(["名次"])
+        idx_jck = _find_col(["騎師"])
+        idx_awt = _find_col(["實際負磅"])
+        idx_dwt = _find_col(["排位體重"])
+        idx_drw = _find_col(["檔位"])
+        idx_lbw = _find_col(["頭馬距離"])
+        idx_pos = _find_col(["沿途走位"])
+        idx_tim = _find_col(["完成時間"])
+        idx_win = _find_col(["獨贏賠率"])
+
+        for tr in trs[1:]:
+            tds_el = tr.find_all("td")
+            if not tds_el:
+                continue
+            a = tr.find("a", href=re.compile(r"horseid=", re.I))
+            if not a:
+                continue
+            m_id = re.search(r"horseid=([A-Z0-9_]+)", a["href"], re.I)
+            if not m_id:
+                continue
+            hid = m_id.group(1).upper()
+            if hid in skip_hids:
+                continue
+
+            def _cell(i):
+                return tds_el[i].get_text(" ", strip=True) if (0 <= i < len(tds_el)) else ""
+
+            placing = _cell(idx_plc).strip()
+            if not placing or placing.upper().startswith(("WV", "WX")):
+                continue
+
+            brand_no = hid.split("_")[-1]
+            name_zh = re.sub(r"\s*\([A-Z]\d{3}\)\s*$", "", a.get_text(" ", strip=True)).strip()
+            card = cards_map.get(hid, {})
+            run_uid = f"{s_clean}_{season_race_no}_{brand_no}"
+
+            track_final = track_from_page or str(card.get("馬場欄位") or "").strip() or f"{venue_zh} / 草"
+            dist_final = parse_int(card.get("途程")) if card.get("途程") else dist_from_page
+            cls_final = str(card.get("班次") or "").strip() or cls_from_page
+            gear_final = str(card.get("配備") or "").strip()
+            rating_val = ratings_map.get(hid, "")
+
+            run_pos_raw = _cell(idx_pos)
+            run_pos_str = " ".join(run_pos_raw.split()) if run_pos_raw and run_pos_raw not in ("-", "---") else ""
+            fin_time_str = _cell(idx_tim).strip()
+            if fin_time_str in ("-", "---"):
+                fin_time_str = ""
+            win_odds_str = _cell(idx_win).strip()
+            if win_odds_str in ("-", "---"):
+                win_odds_str = ""
+
+            rows_out.append([
+                run_uid, hid, brand_no, name_zh or str(card.get("馬名") or "").strip(), season_str,
+                season_race_no, dt_ymd, placing, track_final, dist_final,
+                going, cls_final, parse_int(_cell(idx_drw)), rating_val,
+                _cell(idx_jck).strip(), _cell(idx_lbw).strip(), win_odds_str, parse_int(_cell(idx_awt)),
+                run_pos_str, fin_time_str, time_str_to_seconds(fin_time_str),
+                parse_int(_cell(idx_dwt)), gear_final, "", "", "", "", url, ""
+            ])
+        break
+
+    return rows_out
+
+
+def fetch_localresults_fallback_runs(
+    session: requests.Session,
+    date_slash: str,
+    day_cards_by_hid: dict,
+    existing_hids: set,
+    rating_by_hid: dict | None = None,
+) -> list:
+    """當馬會馬匹檔案尚未更新尾場賽績時，改由 localresults 官網直接補齊缺漏場次。"""
+    missing_rnos = sorted({
+        int(c["場次"])
+        for hid, c in day_cards_by_hid.items()
+        if hid not in existing_hids and str(c.get("場次") or "").isdigit()
+    })
+    if not missing_rnos:
+        return []
+
+    rc = "HV" if any("跑馬地" in str(c.get("馬場欄位") or "") for c in day_cards_by_hid.values()) else "ST"
+    fallback_rows = []
+    seen_hids = set(existing_hids)
+
+    def _fetch_one(r_no: int):
+        for try_rc in (rc, "HV" if rc == "ST" else "ST"):
+            url = f"https://racing.hkjc.com/zh-hk/local/information/localresults?racedate={date_slash}&Racecourse={try_rc}&RaceNo={r_no}"
+            try:
+                resp = session.get(url, timeout=15)
+                resp.encoding = "utf-8"
+                rows = parse_localresult_html_to_runs(
+                    resp.text,
+                    url,
+                    date_slash,
+                    rc=try_rc,
+                    day_cards_by_hid=day_cards_by_hid,
+                    existing_hids=seen_hids,
+                    rating_by_hid=rating_by_hid,
+                )
+                if rows:
+                    return r_no, rows
+            except Exception as e:
+                print(f"localresults 後備抓取 {date_slash} R{r_no} ({try_rc}) 失敗: {e}")
+        return r_no, []
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = [pool.submit(_fetch_one, r_no) for r_no in missing_rnos]
+        for fut in as_completed(futs):
+            r_no, rows = fut.result()
+            if rows:
+                print(f"  ↳ localresults 後備補齊 {date_slash} 第 {r_no} 場：新增 {len(rows)} 匹完賽紀錄")
+                fallback_rows.extend(rows)
+
+    return fallback_rows
 
 
 def run_postrace(ss, page, session: requests.Session, detected_date: str):
@@ -2323,10 +2504,20 @@ def run_postrace(ss, page, session: requests.Session, detected_date: str):
 
     card_rows = ws_card.get_all_values()[1:]
     horses_by_date = {}
+    cards_by_date = {}
     for r in card_rows:
         if len(r) >= 10 and str(r[1]).strip() and str(r[7]).strip():
             dt_s = str(r[1]).strip()
-            horses_by_date.setdefault(dt_s, {})[r[7].strip()] = r[9].strip()
+            hid = str(r[7]).strip().upper()
+            horses_by_date.setdefault(dt_s, {})[hid] = r[9].strip()
+            cards_by_date.setdefault(dt_s, {})[hid] = {
+                "場次": str(r[2]).strip() if len(r) > 2 else "",
+                "馬場欄位": str(r[3]).strip() if len(r) > 3 else "",
+                "途程": str(r[4]).strip() if len(r) > 4 else "",
+                "班次": str(r[5]).strip() if len(r) > 5 else "",
+                "馬名": str(r[9]).strip() if len(r) > 9 else "",
+                "配備": str(r[14]).strip() if len(r) > 14 else "",
+            }
 
     archived_counts: dict[str, int] = {}
     try:
@@ -2351,9 +2542,12 @@ def run_postrace(ss, page, session: requests.Session, detected_date: str):
 
     for t_date in target_dates:
         day_horses = horses_by_date[t_date]
+        day_cards = cards_by_date.get(t_date, {})
+        dt_ymd = t_date.replace("/", "-")
         print(f"[{round(time.time() - t0, 1)}s] 賽後入庫：重抓 {t_date} 共 {len(day_horses)} 匹出賽馬最新賽果...")
         new_profiles = []
         raw_runs = []
+        rating_by_hid = {}
         with ThreadPoolExecutor(max_workers=4) as pool:
             future_map = {
                 pool.submit(
@@ -2366,9 +2560,28 @@ def run_postrace(ss, page, session: requests.Session, detected_date: str):
                 try:
                     prof, runs, _ = fut.result()
                     new_profiles.append(prof)
+                    if len(prof) > 11 and prof[11] != "":
+                        rating_by_hid[hid.upper()] = prof[11]
                     raw_runs.extend(runs)
                 except Exception as e:
                     print(f"賽後抓取 {hid} ({hname}) 失敗: {e}")
+
+        existing_hids_on_date = {
+            str(r[1]).strip().upper()
+            for r in raw_runs
+            if len(r) > 6 and str(r[6]).strip().replace("/", "-") == dt_ymd
+        }
+        missing_cnt = len(set(day_cards.keys()) - existing_hids_on_date)
+        if missing_cnt > 0:
+            print(f"[{round(time.time() - t0, 1)}s] 馬匹檔案尚缺 {t_date} 共 {missing_cnt} 駒賽績，啟動 localresults 即時後備補齊...")
+            fb_runs = fetch_localresults_fallback_runs(
+                session=session,
+                date_slash=t_date,
+                day_cards_by_hid=day_cards,
+                existing_hids=existing_hids_on_date,
+                rating_by_hid=rating_by_hid,
+            )
+            raw_runs.extend(fb_runs)
 
         upsert_sheet_rows(ws_horse, 0, new_profiles, sort_fn=lambda r: str(r[0]), preserve_nonempty=True)
         upsert_sheet_rows(ws_runs, 0, raw_runs, sort_fn=runs_sort_key, preserve_nonempty=True)

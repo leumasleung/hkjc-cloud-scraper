@@ -276,7 +276,7 @@ def _validate_gemini_import_guardrails(
     dashboard_data: dict | None = None,
     race_date: str = "",
 ) -> None:
-    """上載前確定性守門員：防止非第五班已達標 ACTION 甜區且副腳雙高 MC 的 3 馬組合被誤降為 MICRO。"""
+    """上載前確定性守門員：防止全班次（含第五班、冷門不設上限）已達標 ACTION 門檻且副腳雙高 MC 的 3 馬組合被誤降為 MICRO。"""
     races_map = parsed.get("races") if isinstance(parsed.get("races"), dict) else None
     if not races_map:
         return
@@ -300,9 +300,8 @@ def _validate_gemini_import_guardrails(
 
         status = str(obj.get("status") or "").upper().strip()
         race_class = str(r_dash.get("race_class") or "")
-        is_class5 = ("第五班" in race_class) or ("CLASS 5" in race_class.upper())
 
-        if status != "MICRO" or is_class5:
+        if status != "MICRO":
             continue
 
         core_nums: list[int] = []
@@ -329,7 +328,7 @@ def _validate_gemini_import_guardrails(
 
         min_q = min(all_pairs.values())
         avg_q = round(sum(all_pairs.values()) / 3.0, 1)
-        if not (min_q >= 5.0 and 8.5 <= avg_q <= 45.0):
+        if not (min_q >= 5.0 and avg_q >= 8.5):
             continue
 
         bet_pairs = _parse_bet_combo_q_pairs(str(obj.get("bet_combo") or ""))
@@ -357,7 +356,7 @@ def _validate_gemini_import_guardrails(
             else:
                 raise ValueError(
                     f"[防錯殺ACTION守門員] R{rk} ({race_class}) 核心3駒 {p3} 互串均價 {avg_q} 倍"
-                    f"（最低 {min_q} 倍）已完全達標 ACTION 甜區 (8.5–45.0倍 / >=5.0倍)，"
+                    f"（最低 {min_q} 倍）已完全達標 ACTION 門檻 (>=8.5倍 / 單注>=5.0倍，全班次冷門無上限)，"
                     f"且被省掉的第3注 {skip_pk} (Q {all_pairs[skip_pk]}倍) 雙方 2D MC 前二均 >= 15% "
                     f"(#{ha}:{mc_a:.1f}%, #{hb}:{mc_b:.1f}%)！請升級為 ACTION 3馬複式互串，"
                     f"或在該場 JSON 明確填寫 micro_skip_3rd_reason 才放行。"
